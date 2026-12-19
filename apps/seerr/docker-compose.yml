@@ -44,4 +44,3 @@ services:
 networks:
   overlay_network:
     external: true
-    name: overlay_network

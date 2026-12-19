@@ -98,7 +98,6 @@ networks:
     internal: true
   overlay_network:
     external: true
-    name: overlay_network
 
 volumes:
   caddy_data:

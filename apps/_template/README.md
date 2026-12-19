@@ -4,7 +4,7 @@
 |---|---|
 | Deploy | Swarm stack `<name>` via Komodo (repo path `apps/<name>`) |
 | Swarm services | e.g. `app` (+ `postgresql`) |
-| Caddy upstream | e.g. `app:3000` on `overlay_network` (hostname in `gateway/Caddyfile`) |
+| Public route | `caddy*` labels in `deploy.labels` (`caddy=<name>.callmetak.com`, `caddy.reverse_proxy={{upstreams <port>}}`) — caddy-docker-proxy turns them into the Caddy site block; no Caddyfile edit |
 | Placement | `node.labels.storage == true` (unRAID) |
 | Ports | none published; Swarm service name + container port |
 | Volumes | e.g. `/mnt/user/appdata/<name>:/data` |

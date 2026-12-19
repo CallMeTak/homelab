@@ -15,6 +15,12 @@ services:
       - overlay_network
     deploy:
       replicas: 1
+      # Public routes are labels, not Caddyfile edits (caddy-docker-proxy reads
+      # these on the VPS manager). Omit for an internal-only service.
+      labels:
+        - caddy=<name>.callmetak.com
+        - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
+        - caddy.reverse_proxy={{upstreams <port>}}
       placement:
         constraints:
           # Every service with a /mnt/user bind mount must stay on unRAID.

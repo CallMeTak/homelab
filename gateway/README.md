@@ -4,10 +4,16 @@ Bootstrap stack on the Oracle VPS (callmetak.com public edge):
 
 - `caddy` — the only public listener: 80/443 on the VPS, wildcard DNS-01 via
   Cloudflare token. Attached to `backend` (Authentik) and the external Swarm
-  `overlay_network` (all Swarm service names: `zipline`, `immich-server`,
-  `jellyfin`, ...). No tailnet hop and no unRAID ingress: Caddy is a plain
-  container on a Swarm node and talks to Swarm services over the overlay, which
-  itself rides the Tailscale links.
+  `overlay_network`. No tailnet hop and no unRAID ingress: Caddy is a plain
+  container on the VPS (a Swarm manager) and talks to Swarm services over the
+  overlay, which itself rides the Tailscale links.
+  Image: `homeall/caddy-reverse-proxy-cloudflare` (Caddy + caddy-docker-proxy +
+  cloudflare DNS; no custom build). It mounts the Swarm manager's Docker socket
+  to read `caddy.*` service labels and merge them with the base `Caddyfile`.
+  `Caddyfile` holds global options, snippets, the legacy blocks and the
+  wildcard; live services are routed by `deploy.labels` in their compose files.
+  Generated config: `docker exec caddy cat /config/caddy/Caddyfile.autosave`
+  (or `docker compose cp caddy:/config/caddy/Caddyfile.autosave -`).
 - `authentik-server` + `authentik-worker` — IdP (postgres, redis on a private
   `backend` network)
 - `core` + `periphery` + `mongo` (optional override `docker-compose.komodo.yml`) — Komodo UI, tailnet-only
@@ -25,8 +31,9 @@ docker compose --env-file .env --env-file komodo.env \
 
 Requirements on the VPS before first start:
 
-- Docker Swarm is already joined to the homelab Swarm (the VPS is a Swarm node),
-  so the external `overlay_network` exists and is attachable.
+- Docker Swarm is already joined to the homelab Swarm as a **manager** (needed
+  for caddy-docker-proxy to see Swarm services), so the external
+  `overlay_network` exists and is attachable.
 - 80/443 open in the Oracle security list / firewall.
 
 Not yet validated against live services — see `docs/migration.md` for order and rollback.

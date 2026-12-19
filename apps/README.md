@@ -2,7 +2,10 @@
 
 Every public service runs as a Docker Swarm stack, deployed by Komodo against the
 Swarm. The public Caddy on the VPS joins the same external `overlay_network`
-overlay and proxies to Swarm service names. Nothing publishes a port.
+overlay and proxies to Swarm service names. Nothing publishes a port. Public
+hostnames are declared as `caddy.*` labels in each stack's `deploy.labels`
+(caddy-docker-proxy on the VPS reads them; the Caddyfile is only for snippets,
+legacy blocks and the wildcard).
 
 Swarm rules for every file in `apps/<name>/docker-compose.yml`:
 
@@ -32,12 +35,12 @@ Swarm rules for every file in `apps/<name>/docker-compose.yml`:
 
 | App | Swarm service(s) | Caddy upstream | Env source |
 |---|---|---|---|
-| `zipline` | `postgresql`, `zipline` | `zipline:3000` | Portainer `stack.env` (old) -> Komodo stack env |
-| `immich` | `immich-server`, `immich-machine-learning`, `redis`, `database` | `immich-server:2283` | unRAID Compose Manager `.env` -> Komodo stack env |
-| `jellyfin` | `jellyfin` | `jellyfin:8096` | none (static) |
-| `fireshare` | `fireshare` | `fireshare:80` | `ADMIN_PASSWORD`, `DOMAIN`, `SECRET_KEY` |
-| `sabnzbd` | `sabnzbd` | none (LAN/tailnet-only UI) | none (static) |
-| `seerr` | `jellyseerr` | `jellyseerr:5055` | none (static) |
+| `zipline` | `postgresql`, `zipline` | `zipline:3000` (`zipline.callmetak.com`) | Portainer `stack.env` (old) -> Komodo stack env |
+| `immich` | `immich-server`, `immich-machine-learning`, `redis`, `database` | `immich-server:2283` (`photos.callmetak.com`) | unRAID Compose Manager `.env` -> Komodo stack env |
+| `jellyfin` | `jellyfin` | `jellyfin:8096` (`jellyfin.callmetak.com`) | none (static) |
+| `fireshare` | `fireshare` | `fireshare:80` (`v.callmetak.com`) | `ADMIN_PASSWORD`, `DOMAIN`, `SECRET_KEY` |
+| `sabnzbd` | `sabnzbd` | `sabnzbd:8080` (`nzb.callmetak.com`) | none (static) |
+| `seerr` | `jellyseerr` | `jellyseerr:5055` (`seerr.callmetak.com`) | none (static) |
 
 Authentik is no longer here — it is part of `gateway/` on the VPS. `adguardhome`
 is not converted: it is a host-network/DNS service; keep it plain Docker on the

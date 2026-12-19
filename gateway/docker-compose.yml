@@ -24,7 +24,10 @@ x-authentik-env: &authentik-env
 
 services:
   caddy:
-    build: ./caddy
+    # Prebuilt Caddy with caddy-docker-proxy + cloudflare DNS (and other plugins):
+    # https://github.com/homeall/caddy-reverse-proxy-cloudflare
+    # Pinned to a dated tag; bump deliberately (tags are published weekly).
+    image: homeall/caddy-reverse-proxy-cloudflare:2026.12.16
     restart: unless-stopped
     ports:
       - "80:80"
@@ -33,8 +36,15 @@ services:
     environment:
       ACME_EMAIL: ${ACME_EMAIL:?set in gateway/.env}
       CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:?set in gateway/.env}
+      # Base Caddyfile (snippets, legacy sites, wildcard). caddy-docker-proxy
+      # reads it and merges in sites generated from `caddy.*` labels.
+      CADDY_DOCKER_CADDYFILE_PATH: /etc/caddy/Caddyfile
+      CADDY_INGRESS_NETWORKS: backend,overlay_network
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Swarm manager socket: caddy-docker-proxy needs a manager to see Swarm
+      # services (the VPS is a manager). Root-equivalent on the VPS.
+      - /var/run/docker.sock:/var/run/docker.sock
       - caddy_data:/data
       - caddy_config:/config
     networks: [backend, overlay_network]
@@ -44,6 +54,10 @@ services:
     command: server
     restart: unless-stopped
     environment: *authentik-env
+    labels:
+      caddy: authentik.callmetak.com
+      caddy.tls.dns: "cloudflare {env.CF_DNS_API_TOKEN}"
+      caddy.reverse_proxy: "{{upstreams 9000}}"
     volumes:
       - ./data/authentik/media:/media
       - ./data/authentik/certs:/certs

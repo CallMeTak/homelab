@@ -41,48 +41,19 @@
 }
 
 # ============================================================================
-# Live / migrated to the VPS
-# Upstreams without an explicit host resolve on `overlay_network` (Swarm
-# service names) or `backend` (Authentik). Records point *.callmetak.com at
-# this VPS.
+# Live services get their site blocks from `caddy.*` labels in compose files
+# (via caddy-docker-proxy), NOT from this file:
+#   authentik.callmetak.com -> gateway/docker-compose.yml (authentik-server)
+#   photos / jellyfin / nzb / seerr / v / zipline -> apps/<name>/docker-compose.yml
+# The base snippets and blocks below are merged with those label-generated sites.
 # ============================================================================
 
-authentik.callmetak.com {
-	import cloudflare_dns
-	reverse_proxy authentik-server:9000
-}
 
-jellyfin.callmetak.com {
-	import cloudflare_dns
-	reverse_proxy jellyfin:8096
-}
 
-photos.callmetak.com {
-	import cloudflare_dns
-	import logger
-	reverse_proxy immich-server:2283
-}
 
-nzb.callmetak.com {
-	import cloudflare_dns
-	reverse_proxy sabnzbd:8080
-}
 
-seerr.callmetak.com {
-	import cloudflare_dns
-	# import authentik
-	reverse_proxy jellyseerr:5055
-}
 
-v.callmetak.com {
-	import cloudflare_dns
-	reverse_proxy fireshare:80
-}
 
-zipline.callmetak.com {
-	import cloudflare_dns
-	reverse_proxy zipline:3000
-}
 
 # ============================================================================
 # Legacy blocks carried over from the unRAID Caddyfile (2026-12-18).

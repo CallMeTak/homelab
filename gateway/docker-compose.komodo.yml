@@ -50,7 +50,38 @@ services:
       - /proc:/proc
       - ${PERIPHERY_ROOT_DIRECTORY:-/etc/komodo}:${PERIPHERY_ROOT_DIRECTORY:-/etc/komodo}
 
+  komodo-mcp:
+    # Read-only, bearer-token MCP bridge for the Komodo Core API. Uses a
+    # dedicated Core API key (read access only); write/terminal grants stay off.
+    image: ghcr.io/enthouan/komodo-mcp:v0.9.0@sha256:0dac5c0d80dd463c8d4eed87a8538606f2059988eb90862f8404177016ab3b21
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: [core]
+    env_file: ./komodo-mcp.env
+    environment:
+      KOMODO_TRANSPORT: http
+      KOMODO_HTTP_BIND: 0.0.0.0:3000
+      KOMODO_ADDRESS: http://core:9120
+      KOMODO_ALLOW_OPERATE: "false"
+      KOMODO_ALLOW_CONFIGURATION_EDIT: "false"
+      KOMODO_ALLOW_PRUNE: "false"
+      KOMODO_ALLOW_TERMINAL: "false"
+    networks:
+      - default
+      - overlay_network
+    labels:
+      caddy: komodo-mcp.callmetak.com
+      caddy.tls.dns: "cloudflare {env.CF_DNS_API_TOKEN}"
+      caddy.reverse_proxy: "{{upstreams 3000}}"
+      caddy.reverse_proxy.header_up: "Host 127.0.0.1:3000"
+
 volumes:
   mongo-data:
   mongo-config:
   keys:
+
+networks:
+  overlay_network:
+    external: true

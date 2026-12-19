@@ -1,28 +1,40 @@
+name: fireshare
+
+# Swarm stack. Public hostname -> gateway Caddy -> fireshare:80 on overlay_network.
 services:
-    fireshare:
-        image: shaneisrael/fireshare
-        container_name: fireshare
-        networks:
-            - servers
-        environment:
-            TZ: 'America/New_York'
-            ADMIN_USERNAME: admin
-            ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-            DOMAIN: ${DOMAIN}
-            SECRET_KEY: ${SECRET_KEY}
-            MINUTES_BETWEEN_VIDEO_SCANS: 5
-            THUMBNAIL_VIDEO_LOCATION: 0
-            PUID: '99'
-            PGID: '100'
-        labels:
-            - net.unraid.docker.icon='https://raw.githubusercontent.com/ShaneIsrael/fireshare/main/app/client/src/assets/logo.png'
-        expose:
-            - 80/tcp
-        volumes:
-            - /mnt/user/appdata/fireshare:/data
-            - /mnt/user/GameClips:/videos
-            - /mnt/user/appdata/fireshare_processed:/processed
+  fireshare:
+    image: shaneisrael/fireshare
+    environment:
+      TZ: America/New_York
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set in Komodo stack env}
+      DOMAIN: ${DOMAIN:?set in Komodo stack env}
+      SECRET_KEY: ${SECRET_KEY:?set in Komodo stack env}
+      MINUTES_BETWEEN_VIDEO_SCANS: 5
+      THUMBNAIL_VIDEO_LOCATION: 0
+      PUID: "99"
+      PGID: "100"
+    volumes:
+      - /mnt/user/appdata/fireshare:/data
+      - /mnt/user/GameClips:/videos
+      - /mnt/user/appdata/fireshare_processed:/processed
+    networks:
+      - overlay_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.storage == true
+      labels:
+        - net.unraid.docker.icon=https://raw.githubusercontent.com/ShaneIsrael/fireshare/main/app/client/src/assets/logo.png
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
 networks:
-    servers:
-        external: true
-        name: servers
+  overlay_network:
+    external: true
+    name: overlay_network

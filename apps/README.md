@@ -1,7 +1,49 @@
-# About
-I am slowly transitioning my docker containers to using Git as the source of truth for all my Compose files.
-This allows for easy integration with Portainer (or similar platforms with GitOps if I decide to switch), so updating
-the Compose files in here will automatically trigger a redeployment without any other intervention from me.
+# Apps (Docker Swarm stacks)
 
-You'll notice my path mappings in my containers tend to have ``/mnt/user/`` in them. This is because I'm currently hosting most my stuff on unRaid to make use of their drive/share management features.
-Eventually I'll move this info out of the Compose files and into a .env so my compose configurations are more portable.
+Every public service runs as a Docker Swarm stack, deployed by Komodo against the
+Swarm. The public Caddy on the VPS joins the same external `overlay_network`
+overlay and proxies to Swarm service names. Nothing publishes a port.
+
+Swarm rules for every file in `apps/<name>/docker-compose.yml`:
+
+- **No `container_name`** (unsupported by `docker stack deploy`); services are
+  reached by their service name on `overlay_network`.
+- **No `env_file`** (ignored by `docker stack deploy`). Every variable is either
+  literal in `environment:` or interpolated as `${VAR}` and supplied from the
+  Komodo stack environment. Keep a `.env.example` listing names only.
+- **No `depends_on`** (ignored); `restart_policy` retries tasks until their DB is up.
+  On a fresh DB expect a restart cycle or two on first deploy.
+- **No `ports:`** on services. Public traffic goes VPS Caddy -> `overlay_network`
+  -> service name:container-port. `ports:` in Swarm would publish on every node.
+- **Pin stateful services** with `deploy.placement.constraints: [node.labels.storage == true]`
+  wherever there is a `/mnt/user/...` bind mount (i.e. everything on unRAID).
+  One-time on the Swarm manager:
+  `docker node update --label-add storage=true <unraid-node>`
+- **Stateful services** use `deploy.update_config.order: stop-first` and a single
+  replica so a redeploy never starts a second postgres/redis on the same data dir.
+- **Networks**: services that Caddy must reach join external `overlay_network`;
+  private per-stack networks (e.g. `zipline`, `immich`) are ordinary stack-scoped
+  overlays. `servers` and `br0` are retired.
+- Images must support the node architecture (unRAID is x86_64; VPS/RPi/old
+  laptop are ARM64) — another reason placement matters. `node.labels.storage == true`
+  pins to unRAID only.
+
+## Stacks
+
+| App | Swarm service(s) | Caddy upstream | Env source |
+|---|---|---|---|
+| `zipline` | `postgresql`, `zipline` | `zipline:3000` | Portainer `stack.env` (old) -> Komodo stack env |
+| `immich` | `immich-server`, `immich-machine-learning`, `redis`, `database` | `immich-server:3001` | unRAID Compose Manager `.env` -> Komodo stack env |
+| `jellyfin` | `jellyfin` | `jellyfin:8096` | none (static) |
+| `fireshare` | `fireshare` | `fireshare:80` | `ADMIN_PASSWORD`, `DOMAIN`, `SECRET_KEY` |
+| `sabnzbd` | `sabnzbd` | none (LAN/tailnet-only UI) | none (static) |
+| `seerr` | `jellyseerr` | `jellyseerr:5055` | none (static) |
+
+Authentik is no longer here — it is part of `gateway/` on the VPS. `adguardhome`
+is not converted: it is a host-network/DNS service; keep it plain Docker on the
+RPi (or scrap it) — never on the Swarm.
+
+## Notes
+
+Paths like `/mnt/user/` live on unRAID. Named volumes in Swarm are node-local;
+with `storage == true` placement they stay on unRAID.

@@ -1,15 +1,33 @@
 # Copy this folder to apps/<name>/ and adjust.
-# Do not commit real env values; put them in .env.example as names only.
+# This is a Docker Swarm stack (deployed by Komodo against the Swarm, not plain
+# Docker on a server). See apps/README.md for the Swarm rules.
+# Do not commit real env values; list their names in .env.example.
 name: <service>
 
 services:
   app:
     image: <image>:<tag>
-    restart: unless-stopped
     environment:
-      EXAMPLE_SECRET: ${EXAMPLE_SECRET:?set in .env}
+      EXAMPLE_SECRET: ${EXAMPLE_SECRET:?set in Komodo stack env}
     volumes:
-      - ./data:/data
-    ports:
-      # plain Docker on a node: bind to the node's Tailscale IP so only the tailnet reaches it
-      - "${NODE_TAILNET_IP:-127.0.0.1}:8080:80"
+      - /mnt/user/appdata/<name>:/data
+    networks:
+      - overlay_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          # Every service with a /mnt/user bind mount must stay on unRAID.
+          # One-time: docker node update --label-add storage=true <unraid-node>
+          - node.labels.storage == true
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+networks:
+  overlay_network:
+    external: true
+    name: overlay_network

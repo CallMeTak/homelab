@@ -2,11 +2,13 @@
 
 | | |
 |---|---|
-| Host | e.g. unRAID / Swarm / VPS |
-| Deployed by | Komodo stack `<name>` (repo path `apps/<name>`) |
-| Exposure | public `svc.callmetak.com` / tailnet only / none |
-| Ports | e.g. 8080 -> 80 (bound to node tailnet IP) |
-| Volumes | e.g. `./data:/data` at `/mnt/user/appdata/<name>` |
+| Deploy | Swarm stack `<name>` via Komodo (repo path `apps/<name>`) |
+| Swarm services | e.g. `app` (+ `postgresql`) |
+| Caddy upstream | e.g. `app:3000` on `overlay_network` (hostname in `gateway/Caddyfile`) |
+| Placement | `node.labels.storage == true` (unRAID) |
+| Ports | none published; Swarm service name + container port |
+| Volumes | e.g. `/mnt/user/appdata/<name>:/data` |
+| Env | list names in `.env.example`; values live in Komodo stack env |
 | Data | where the data lives and its backup |
 | Owner | Tak |
 

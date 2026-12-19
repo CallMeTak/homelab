@@ -1,7 +1,11 @@
+name: sabnzbd
+
+# Swarm stack. Pinned to unRAID (bind mounts on the array + one unassigned disk).
+# No Caddy upstream: SABnzbd's UI is not published to the public edge; reach it
+# over the tailnet / LAN if needed.
 services:
   sabnzbd:
     image: lscr.io/linuxserver/sabnzbd:latest
-    container_name: sabnzbd
     environment:
       - PUID=99
       - PGID=100
@@ -10,12 +14,21 @@ services:
       - /mnt/user/appdata/sabnzbd/config:/config
       - /mnt/user/data/downloads:/data/downloads
       - /mnt/disks/5MT076EJ/incomplete-downloads:/incomplete-downloads
-    expose:
-      - 8080
-    restart: unless-stopped
     networks:
-      - servers
+      - overlay_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.storage == true
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
 networks:
-  servers:
+  overlay_network:
     external: true
-      
+    name: overlay_network

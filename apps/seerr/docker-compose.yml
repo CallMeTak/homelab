@@ -1,14 +1,15 @@
+name: seerr
+
+# Swarm stack. Service name stays `jellyseerr`; Caddy upstream jellyseerr:5055.
+# `init: true` was dropped (not a Swarm stack key); port 5055 is no longer
+# published — use the overlay.
 services:
   jellyseerr:
     image: ghcr.io/fallenbagel/jellyseerr:latest
-    init: true
-    container_name: jellyseerr
     environment:
       - LOG_LEVEL=debug
       - TZ=America/New_York
-      - PORT=5055 #optional
-    ports:
-      - 5055:5055
+      - PORT=5055
     volumes:
       - /mnt/user/appdata/seerr:/app/config
     healthcheck:
@@ -17,17 +18,27 @@ services:
       timeout: 3s
       interval: 15s
       retries: 3
-    restart: unless-stopped
-
     networks:
-      - servers
-    labels:
-      - homepage.group=Media
-      - homepage.name=Seerr
-      - homepage.icon=seerr.png
-      - homepage.href=https://seerr.dev/
-      - homepage.description=Media request and discovery manager for Jellyfin, Plex, and Emby
+      - overlay_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.storage == true
+      labels:
+        - homepage.group=Media
+        - homepage.name=Seerr
+        - homepage.icon=seerr.png
+        - homepage.href=https://seerr.dev/
+        - homepage.description=Media request and discovery manager for Jellyfin, Plex, and Emby
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
 
 networks:
-  servers:
-    external: True
+  overlay_network:
+    external: true
+    name: overlay_network

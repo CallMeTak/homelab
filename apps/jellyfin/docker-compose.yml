@@ -1,9 +1,9 @@
+name: jellyfin
+
+# Swarm stack. Pinned to unRAID for the bind mounts and Intel iGPU (/dev/dri).
 services:
   jellyfin:
-    networks:
-      - servers
     image: jellyfin/jellyfin
-    container_name: jellyfin
     devices:
       - /dev/dri/card0:/dev/dri/card0
       - /dev/dri/renderD128:/dev/dri/renderD128
@@ -14,7 +14,6 @@ services:
       - type: bind
         source: /mnt/user/appdata/jellyfin/config
         target: /config
-
       - type: bind
         source: /mnt/user/data/media
         target: /data/media
@@ -23,9 +22,21 @@ services:
         source: /mnt/user/data/nzbdav-download
         target: /data/nzbdav-download
         read_only: true
-    restart: 'unless-stopped'
+    networks:
+      - overlay_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.storage == true
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
 
 networks:
-  servers:
-    external: True
-     
+  overlay_network:
+    external: true
+    name: overlay_network

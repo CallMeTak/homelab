@@ -15,16 +15,22 @@
 	}
 }
 
-# DNS-01 via Cloudflare — works whether the record is proxied or DNS-only.
+# DNS-01 via Cloudflare — works whether the record is proxied (orange) or not.
 (cloudflare_dns) {
 	tls {
 		dns cloudflare {env.CF_DNS_API_TOKEN}
 	}
 }
 
-# Authentik forward_auth for services that opt in (`import authentik`).
-# Upstreams are on the VPS-local `backend` network, so no hairpin through the
-# public hostname.
+(logger) {
+	log {
+		output stdout
+		format console
+	}
+}
+
+# Authentik forward-auth for apps that use it (nzbhydra, radarr, readarr, sonarr).
+# Outpost path goes straight to the local authentik-server on `backend`.
 (authentik) {
 	reverse_proxy /outpost.goauthentik.io/* authentik-server:9000
 
@@ -34,39 +40,171 @@
 	}
 }
 
-# --- logins ----------------------------------------------------------------
-# Hostname kept identical to the unRAID deployment so Authentik config,
-# outposts and sessions stay valid across the move.
+# ============================================================================
+# Live / migrated to the VPS
+# Upstreams without an explicit host resolve on `overlay_network` (Swarm
+# service names) or `backend` (Authentik). Records point *.callmetak.com at
+# this VPS.
+# ============================================================================
+
 authentik.callmetak.com {
 	import cloudflare_dns
 	reverse_proxy authentik-server:9000
 }
 
-# --- public services -------------------------------------------------------
-# One block per hostname. The upstream is the Swarm *service* name and its
-# container port (resolved on `overlay_network`), or a VPS-local/addressed
-# host. Add a block only when the service is reachable from this VPS.
-#
-# zipline.callmetak.com {
-# 	import cloudflare_dns
-# 	reverse_proxy zipline:3000
-# }
-#
-# immich.callmetak.com {
-# 	import cloudflare_dns
-# 	reverse_proxy immich-server:2283
-# }
-#
-# jellyfin.callmetak.com {
-# 	import cloudflare_dns
-# 	reverse_proxy jellyfin:8096
-# }
-#
-# Services behind Authentik add `import authentik` inside the block
-# (nzbhydra, radarr, readarr, sonarr in the old Caddyfile).
+jellyfin.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy jellyfin:8096
+}
 
-# --- catch-all -------------------------------------------------------------
-# Anything not listed above gets nothing: no backend, no response body.
+photos.callmetak.com {
+	import cloudflare_dns
+	import logger
+	reverse_proxy immich-server:2283
+}
+
+nzb.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy sabnzbd:8080
+}
+
+seerr.callmetak.com {
+	import cloudflare_dns
+	# import authentik
+	reverse_proxy jellyseerr:5055
+}
+
+v.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy fireshare:80
+}
+
+zipline.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy zipline:3000
+}
+
+# ============================================================================
+# Legacy blocks carried over from the unRAID Caddyfile (2026-12-18).
+# Most of these apps are no longer in use; kept as-is for now. They only work
+# from the VPS if the upstream name resolves on overlay_network (Swarm) or is
+# a reachable IP; otherwise requests get a 502 while Caddy keeps running.
+# ============================================================================
+
+aiostreams.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy aiostreams:3000
+}
+
+activepieces.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy activepieces:80
+}
+
+affine.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy affine_server:3010
+}
+
+cdn.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy xbackbone:80
+}
+
+hermes.callmetak.com {
+	import cloudflare_dns
+	handle /v1/* {
+		reverse_proxy hermes-agent:8642
+	}
+	handle {
+		reverse_proxy hermes-agent:9119
+	}
+}
+
+karakeep.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy karakeep:3000
+}
+
+# Portainer is being retired; 192.168.0.230 is LAN-only and not reachable from
+# the VPS unless unRAID advertises a tailnet subnet route.
+portainer.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy 192.168.0.230:9443
+}
+
+# Tailnet IP: works from the VPS if Tailscale ACL allows it to reach 100.82.50.15:5173.
+rakazo.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy 100.82.50.15:5173
+}
+
+n8n.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy n8n:5678
+}
+
+nzbhydra.callmetak.com {
+	import cloudflare_dns
+	import authentik
+	reverse_proxy nzbhydra2:5076
+}
+
+radarr.callmetak.com {
+	import cloudflare_dns
+	import authentik
+	reverse_proxy radarr:7878
+}
+
+readarr.callmetak.com {
+	import cloudflare_dns
+	import authentik
+	reverse_proxy readarr:8787
+}
+
+sonarr.callmetak.com {
+	import cloudflare_dns
+	import authentik
+	reverse_proxy sonarr:8989
+}
+
+streamer.callmetak.com {
+	import cloudflare_dns
+	import logger
+	reverse_proxy usenetstreamer:7000
+}
+
+firefox.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy firefox:1283
+}
+
+audiobookshelf.callmetak.com {
+	import cloudflare_dns
+	encode gzip zstd
+	reverse_proxy audiobookshelf:80
+}
+
+windmill.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy /ws/* http://windmill_lsp:3001
+	reverse_proxy /* http://windmill_server:8000
+}
+
+# ============================================================================
+# Wildcard + catch-all
+# ============================================================================
+
+# Same as the old Caddyfile: any *.callmetak.com without its own block gets
+# "Hello". Remove this block if you'd rather unknown hostnames get nothing.
+*.callmetak.com {
+	import cloudflare_dns
+	respond 200 {
+		body "Hello"
+	}
+}
+
+# Unknown SNI gets no backend, no response body.
 # `https://` with `tls internal` is Caddy's catch-all for unknown SNI; do not
 # use plain `:443` here (it would conflict with the HTTPS site listeners).
 http:// {

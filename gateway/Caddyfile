@@ -42,11 +42,12 @@ auth.callmetak.com {
 
 # --- catch-all -------------------------------------------------------------
 # Anything not listed above gets nothing: no backend, no response body.
-:80 {
+# `https://` with `tls internal` is Caddy's catch-all for unknown SNI; do not
+# use plain `:443` here (it would conflict with the HTTPS site listeners).
+http:// {
 	abort
 }
-:443 {
+https:// {
+	tls internal
 	abort
 }
-# NOTE: if Caddy's logs show ACME requests for unknown hostnames, give this
-# catch-all `tls internal` (or on-demand TLS with an `ask` endpoint).

@@ -16,6 +16,15 @@
 #   IMMICH_DB_PASSWORD
 #   FIRESHARE_ADMIN_PASSWORD
 #   FIRESHARE_SECRET_KEY
+#   AIOSTREAMS_SECRET_KEY
+#   AIOSTREAMS_AUTH
+#   AIOSTREAMS_ADDON_PASSWORD
+#   AIOSTREAMS_EWEKA_USERNAME
+#   AIOSTREAMS_EWEKA_PASSWORD
+#   AIOSTREAMS_TMDB_API_KEY
+#   AIOSTREAMS_TMDB_ACCESS_TOKEN
+#   AIOSTREAMS_TVDB_API_KEY
+#   N8N_RUNNERS_AUTH_TOKEN
 
 [[stack]]
 name = "zipline"
@@ -110,3 +119,40 @@ repo = "CallMeTak/homelab"
 branch = "feat/komodo"
 run_directory = "apps/seerr"
 file_paths = ["docker-compose.yml"]
+
+[[stack]]
+name = "aiostreams"
+description = "AIOStreams streaming aggregator (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/aiostreams"
+file_paths = ["docker-compose.yml"]
+environment = """
+SECRET_KEY = [[AIOSTREAMS_SECRET_KEY]]
+AIOSTREAMS_AUTH = [[AIOSTREAMS_AUTH]]
+ADDON_PASSWORD = [[AIOSTREAMS_ADDON_PASSWORD]]
+EWEKA_USERNAME = [[AIOSTREAMS_EWEKA_USERNAME]]
+EWEKA_PASSWORD = [[AIOSTREAMS_EWEKA_PASSWORD]]
+TMDB_API_KEY = [[AIOSTREAMS_TMDB_API_KEY]]
+TMDB_ACCESS_TOKEN = [[AIOSTREAMS_TMDB_ACCESS_TOKEN]]
+TVDB_API_KEY = [[AIOSTREAMS_TVDB_API_KEY]]
+"""
+
+[[stack]]
+name = "n8n"
+description = "n8n workflows + external task runners (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/n8n"
+file_paths = ["docker-compose.yml"]
+environment = """
+N8N_RUNNERS_AUTH_TOKEN = [[N8N_RUNNERS_AUTH_TOKEN]]
+"""

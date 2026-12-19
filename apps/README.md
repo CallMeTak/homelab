@@ -44,6 +44,8 @@ Swarm rules for every file in `apps/<name>/docker-compose.yml`:
 | `fireshare` | `fireshare` | `fireshare:80` (`v.callmetak.com`) | `ADMIN_PASSWORD`, `DOMAIN`, `SECRET_KEY` |
 | `sabnzbd` | `sabnzbd` | `sabnzbd:8080` (`nzb.callmetak.com`) | none (static) |
 | `seerr` | `jellyseerr` | `jellyseerr:5055` (`seerr.callmetak.com`) | none (static) |
+| `aiostreams` | `aiostreams` | `aiostreams:3000` (`aiostreams.callmetak.com`) | Komodo stack env (`SECRET_KEY`, `AIOSTREAMS_AUTH`, `ADDON_PASSWORD`, `EWEKA_*`, `TMDB_*`, `TVDB_API_KEY`) |
+| `n8n` | `n8n`, `task-runners`, `redis` | `n8n:5678` (`n8n.callmetak.com`) | Komodo stack env (`N8N_RUNNERS_AUTH_TOKEN`) |
 
 Authentik is no longer here — it is part of `gateway/` on the VPS. `adguardhome`
 is not converted: it is a host-network/DNS service; keep it plain Docker on the

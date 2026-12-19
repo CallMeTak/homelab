@@ -1,0 +1,74 @@
+# Swarm stack. Formerly a Traefik-routed stack; Traefik labels removed, public
+# route is the caddy.* label below. Pinned to unRAID for the n8n bind mounts.
+# The old rclone volume definitions were unused by any service and are dropped.
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n
+    environment:
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_HOST: "n8n.callmetak.com"
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: "http"
+      N8N_RUNNERS_ENABLED: "true"
+      N8N_RUNNERS_MODE: "external"
+      N8N_RUNNERS_BROKER_LISTEN_ADDRESS: "0.0.0.0"
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?set in Komodo stack env}
+      N8N_NATIVE_PYTHON_RUNNER: "true"
+      NODE_ENV: "production"
+      WEBHOOK_URL: "https://n8n.callmetak.com/"
+      GENERIC_TIMEZONE: "America/New_York"
+      TZ: "America/New_York"
+    volumes:
+      - /mnt/user/appdata/n8n/data:/home/node/.n8n
+      - /mnt/user/appdata/n8n/files:/files
+    networks:
+      - n8n
+      - overlay_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.storage == true
+      restart_policy:
+        condition: any
+      labels:
+        - caddy=n8n.callmetak.com
+        - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
+        - caddy.reverse_proxy={{upstreams 5678}}
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+  task-runners:
+    image: n8nio/runners:1.111.0
+    environment:
+      N8N_RUNNERS_TASK_BROKER_URI: "http://n8n:5679"
+      N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?set in Komodo stack env}
+    networks:
+      - n8n
+    deploy:
+      replicas: 3
+      restart_policy:
+        condition: any
+
+  redis:
+    image: redis
+    networks:
+      - n8n
+    deploy:
+      replicas: 1
+      placement:
+        preferences:
+          - spread: node.labels.storage == ssd
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+networks:
+  n8n:
+  overlay_network:
+    external: true

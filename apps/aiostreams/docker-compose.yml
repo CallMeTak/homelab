@@ -1,0 +1,83 @@
+# Swarm stack. Pinned to unRAID (appdata bind mount). No published ports:
+# VPS Caddy reaches aiostreams:3000 on overlay_network.
+services:
+  aiostreams:
+    image: ghcr.io/viren070/aiostreams:latest
+    environment:
+      ADDON_NAME: "AIOStreams"
+      ADDON_ID: "aiostreams.callmetak.com"
+      PORT: "3000"
+      BASE_URL: "https://aiostreams.callmetak.com"
+      SECRET_KEY: ${SECRET_KEY:?set in Komodo stack env}
+      AIOSTREAMS_AUTH: ${AIOSTREAMS_AUTH:?set in Komodo stack env}
+      ADDON_PASSWORD: ${ADDON_PASSWORD:?set in Komodo stack env}
+      DATABASE_URI: "sqlite://./data/db.sqlite"
+
+      # --- Usenet engine & providers ---
+      USENET_PROVIDERS: '[{"id":"eweka","name":"Eweka","host":"news.eweka.nl","port":563,"tls":true,"username":"${EWEKA_USERNAME}","password":"${EWEKA_PASSWORD}","maxConnections":50,"priority":0,"isBackup":false,"enabled":true}]'
+      USENET_PERFORMANCE_PROFILE: "balanced"
+      USENET_VERIFY_MODE: "census"
+      USENET_MATROSKA_HOLE_FILL: "true"
+      USENET_LAZY_RAR_RESOLUTION: "true"
+
+      # --- Built-in indexers ---
+      BUILTIN_ANIMETOSHO_URL: "https://feed.animetosho.org"
+      BUILTIN_DEFAULT_ANIMETOSHO_TIMEOUT: "15000"
+      BUILTIN_SEADEX_URL: "https://releases.moe"
+      BUILTIN_NAB_SEARCH_TIMEOUT: "30000"
+      BUILTIN_NAB_MAX_PAGES: "5"
+      BUILTIN_NAB_MAX_RESULTS: "1000"
+      BUILTIN_NAB_MAX_RESPONSE_BYTES: "10485760"
+      BUILTIN_NAB_SEARCH_CACHE_TTL: "604800"
+      BUILTIN_NAB_CAPABILITIES_CACHE_TTL: "1209600"
+      BUILTIN_SCRAPE_WITH_ALL_TITLES: "false"
+
+      # --- Metadata & matching ---
+      TMDB_API_KEY: ${TMDB_API_KEY:?set in Komodo stack env}
+      TMDB_ACCESS_TOKEN: ${TMDB_ACCESS_TOKEN:?set in Komodo stack env}
+      TVDB_API_KEY: ${TVDB_API_KEY:?set in Komodo stack env}
+      TRAKT_CLIENT_ID: ""
+      FETCH_TRAKT_ALIASES: "false"
+      SCENE_MAPPINGS_ENABLED: "true"
+      TITLE_CONFLICTS_ENABLED: "true"
+      ID_MAPPINGS_ENABLED: "true"
+      ANIME_DB_LEVEL_OF_DETAIL: "required"
+
+      # --- Stream pre-caching & playback ---
+      PRELOAD_STREAMS_CONCURRENCY: "5"
+      PRECACHE_NEXT_EPISODE_MIN_INTERVAL: "86400"
+      PRELOAD_MIN_INTERVAL: "3600"
+
+      # --- Performance & logging ---
+      DEFAULT_TIMEOUT: "10000"
+      MAX_TIMEOUT: "50000"
+      MIN_TIMEOUT: "1000"
+      LOG_LEVEL: "info"
+      LOG_FORMAT: "text"
+      LOG_SENSITIVE_INFO: "false"
+      LOG_TIMEZONE: "Etc/UTC"
+      DISABLE_SELF_SCRAPING: "true"
+      DISABLE_RATE_LIMITS: "false"
+    volumes:
+      - /mnt/user/appdata/aiostreams:/app/data
+    networks:
+      - overlay_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.storage == true
+      restart_policy:
+        condition: any
+      labels:
+        - caddy=aiostreams.callmetak.com
+        - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
+        - caddy.reverse_proxy={{upstreams 3000}}
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+networks:
+  overlay_network:
+    external: true

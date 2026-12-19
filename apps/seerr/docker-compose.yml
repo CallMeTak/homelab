@@ -1,5 +1,3 @@
-name: seerr
-
 # Swarm stack. Service name stays `jellyseerr`; Caddy upstream jellyseerr:5055.
 # `init: true` was dropped (not a Swarm stack key); port 5055 is no longer
 # published — use the overlay.

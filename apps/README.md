@@ -9,6 +9,9 @@ legacy blocks and the wildcard).
 
 Swarm rules for every file in `apps/<name>/docker-compose.yml`:
 
+- **No top-level `name:`** (Swarm stack deploy rejects root `name`); the Stack
+  name comes from Komodo / `docker stack deploy <name>`.
+- **No `name:` on networks or volumes** — the mapping key already names them.
 - **No `container_name`** (unsupported by `docker stack deploy`); services are
   reached by their service name on `overlay_network`.
 - **No `env_file`** (ignored by `docker stack deploy`). Every variable is either

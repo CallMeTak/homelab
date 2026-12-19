@@ -2,13 +2,12 @@
 # This is a Docker Swarm stack (deployed by Komodo against the Swarm, not plain
 # Docker on a server). See apps/README.md for the Swarm rules.
 # Do not commit real env values; list their names in .env.example.
-name: <service>
 
 services:
   app:
     image: <image>:<tag>
     environment:
-      EXAMPLE_SECRET: ${EXAMPLE_SECRET:?set in Komodo stack env}
+      EXAMPLE_SECRET: [redacted] in Komodo stack env}
     volumes:
       - /mnt/user/appdata/<name>:/data
     networks:

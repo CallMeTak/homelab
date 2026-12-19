@@ -1,5 +1,3 @@
-name: jellyfin
-
 # Swarm stack. Pinned to unRAID for the bind mounts and Intel iGPU (/dev/dri).
 services:
   jellyfin:

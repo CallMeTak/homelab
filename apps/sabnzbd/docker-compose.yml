@@ -1,5 +1,3 @@
-name: sabnzbd
-
 # Swarm stack. Pinned to unRAID (bind mounts on the array + one unassigned disk).
 # Public hostname nzb.callmetak.com comes from the caddy.* labels below.
 services:

@@ -3,7 +3,7 @@ name: immich
 # Swarm stack. Formerly an unRAID Compose Manager project with a .env file.
 # All env now comes from the Komodo stack environment. Pinned to unRAID for
 # the upload/external bind mounts and the postgres data directory.
-# No published ports: Caddy reaches immich-server:3001 on overlay_network.
+# No published ports: Caddy reaches immich-server:2283 on overlay_network.
 services:
   immich-server:
     image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-release}

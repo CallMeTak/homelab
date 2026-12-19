@@ -34,12 +34,12 @@ See `docs/architecture.md`.
 
 ## 3. Authentik to the VPS (stateful — same version, same secret key, same hostname)
 
-- Keep `AUTHENTIK_SECRET_KEY` and `auth.callmetak.com` identical to unRAID.
+- Keep `AUTHENTIK_SECRET_KEY` and `authentik.callmetak.com` identical to unRAID.
 - `pg_dump` on unRAID -> restore into the VPS Postgres -> start VPS stack ->
-  flip `auth.callmetak.com` A record -> log in to a test app.
+  flip `authentik.callmetak.com` A record -> log in to a test app.
 - Leave the old unRAID stack stopped (not deleted) for a week.
 - Upgrade Authentik afterwards, at leisure.
-- This is the cutover moment for anything that uses `auth.callmetak.com`.
+- This is the cutover moment for anything that uses `authentik.callmetak.com`.
 
 ## 4. Convert and move stacks to Swarm (via Komodo)
 

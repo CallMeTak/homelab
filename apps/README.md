@@ -33,7 +33,7 @@ Swarm rules for every file in `apps/<name>/docker-compose.yml`:
 | App | Swarm service(s) | Caddy upstream | Env source |
 |---|---|---|---|
 | `zipline` | `postgresql`, `zipline` | `zipline:3000` | Portainer `stack.env` (old) -> Komodo stack env |
-| `immich` | `immich-server`, `immich-machine-learning`, `redis`, `database` | `immich-server:3001` | unRAID Compose Manager `.env` -> Komodo stack env |
+| `immich` | `immich-server`, `immich-machine-learning`, `redis`, `database` | `immich-server:2283` | unRAID Compose Manager `.env` -> Komodo stack env |
 | `jellyfin` | `jellyfin` | `jellyfin:8096` | none (static) |
 | `fireshare` | `fireshare` | `fireshare:80` | `ADMIN_PASSWORD`, `DOMAIN`, `SECRET_KEY` |
 | `sabnzbd` | `sabnzbd` | none (LAN/tailnet-only UI) | none (static) |

@@ -10,7 +10,7 @@ ORACLE VPS  (ARM64, Swarm node; ARM64 4 OCPU / 24 GB - verify PAYG allowance)
   gateway/ stack (bootstrap, deployed from Git by hand)
     Caddy (plain container, publishes 80/443)
       |-- DNS-01 via Cloudflare token; public blocks only; catch-all abort
-      |-- auth.callmetak.com  --> authentik-server:9000   [backend network]
+      |-- authentik.callmetak.com  --> authentik-server:9000   [backend network]
       |-- <service>.callmetak.com --> <swarm-service>:<port> [overlay_network]
       |-- anything else --> abort
     Authentik server + worker (postgres, redis on private `backend` network)

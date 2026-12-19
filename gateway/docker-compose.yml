@@ -1,5 +1,18 @@
 name: gateway
 
+# Bootstrap stack on the Oracle VPS (public edge + IdP). Deployed by hand from
+# this repo because it is not managed by Komodo.
+#
+# Caddy is the ONLY public thing here: it publishes 80/443 on the VPS and is
+# attached to two networks:
+#   - backend         -> authentik-server:9000 (VPS-local)
+#   - overlay_network -> Swarm service names (zipline, immich-server, ...)
+#     `overlay_network` is the external Swarm overlay shared with the homelab
+#     Swarm; Caddy is a plain container on a Swarm node and can attach because
+#     the network is attachable. Overlay traffic rides the Tailscale links.
+#
+# Swarm services publish NO ports: Caddy reaches them by service name only.
+
 x-authentik-env: &authentik-env
   AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?set in gateway/.env}
   AUTHENTIK_REDIS__HOST: redis
@@ -24,7 +37,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
-    networks: [edge]
+    networks: [backend, overlay_network]
 
   authentik-server:
     image: ${AUTHENTIK_VERSION:?set in gateway/.env}
@@ -36,7 +49,7 @@ services:
       - ./data/authentik/certs:/certs
       - ./data/authentik/templates:/templates
     depends_on: [postgres, redis]
-    networks: [edge, backend]
+    networks: [backend]
 
   authentik-worker:
     image: ${AUTHENTIK_VERSION:?set in gateway/.env}
@@ -67,9 +80,11 @@ services:
     networks: [backend]
 
 networks:
-  edge:
   backend:
     internal: true
+  overlay_network:
+    external: true
+    name: overlay_network
 
 volumes:
   caddy_data:

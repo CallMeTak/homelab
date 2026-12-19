@@ -9,22 +9,35 @@
 	}
 }
 
+# Upstreams are resolved on the `overlay_network` Swarm overlay (or the local
+# `backend` network for Authentik). All DNS records point *.callmetak.com at
+# this VPS; no traffic enters the home network except through the Swarm overlay
+# over Tailscale.
+
 # --- logins ----------------------------------------------------------------
-# The one hostname everything depends on. Upstream is the container on the
-# `edge` network.
+# The one hostname everything depends on.
 auth.callmetak.com {
 	import cloudflare_dns
 	reverse_proxy authentik-server:9000
 }
 
 # --- public services -------------------------------------------------------
-# One block per hostname. Upstream is a node's tailnet name:port (or a
-# VPS-local container name:port on the `edge` network). Add a block only when
-# the hostname is ready to serve; DNS decides when traffic arrives.
+# One block per hostname. The upstream is the Swarm *service* name and its
+# container port. Add a block only when the service is deployed on the Swarm.
 #
-# example.callmetak.com {
+# zipline.callmetak.com {
 # 	import cloudflare_dns
-# 	reverse_proxy http://unraid.<tailnet>.ts.net:8080
+# 	reverse_proxy zipline:3000
+# }
+#
+# immich.callmetak.com {
+# 	import cloudflare_dns
+# 	reverse_proxy immich-server:3001
+# }
+#
+# jellyfin.callmetak.com {
+# 	import cloudflare_dns
+# 	reverse_proxy jellyfin:8096
 # }
 
 # --- catch-all -------------------------------------------------------------

@@ -1,0 +1,120 @@
+name: immich
+
+# Swarm stack. Formerly an unRAID Compose Manager project with a .env file.
+# All env now comes from the Komodo stack environment. Pinned to unRAID for
+# the upload/external bind mounts and the postgres data directory.
+# No published ports: Caddy reaches immich-server:3001 on overlay_network.
+services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-release}
+    environment:
+      TZ: ${TZ:-America/New_York}
+      DB_HOSTNAME: database
+      DB_USERNAME: ${DB_USERNAME:?set in Komodo stack env}
+      DB_PASSWORD: ${DB_PASSWORD:?set in Komodo stack env}
+      DB_DATABASE_NAME: ${DB_DATABASE_NAME:?set in Komodo stack env}
+      REDIS_HOSTNAME: redis
+      IMMICH_MACHINE_LEARNING_URL: http://immich-machine-learning:3001
+    volumes:
+      - ${UPLOAD_LOCATION:?set in Komodo stack env}:/usr/src/app/upload
+      - "/mnt/user/Personal/Family Media:/usr/src/app/external:ro"
+      - /etc/localtime:/etc/localtime:ro
+    networks:
+      - overlay_network
+      - immich
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.storage == true
+      restart_policy:
+        condition: any
+        delay: 5s
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+  immich-machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-release}
+    environment:
+      TZ: ${TZ:-America/New_York}
+    volumes:
+      - model-cache:/cache
+    networks:
+      - immich
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.storage == true
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+  redis:
+    image: docker.io/redis:6.2-alpine@sha256:d6c2911ac51b289db208767581a5d154544f2b2fe4914ea5056443f62dc6e900
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping || exit 1"]
+    networks:
+      - immich
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.storage == true
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+  database:
+    image: docker.io/tensorchord/pgvecto-rs:pg14-v0.2.0@sha256:90724186f0a3517cf6914295b5ab410db9ce23190a2d9d0b9dd6463e3fa298f0
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set in Komodo stack env}
+      POSTGRES_USER: ${DB_USERNAME:?set in Komodo stack env}
+      POSTGRES_DB: ${DB_DATABASE_NAME:?set in Komodo stack env}
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    volumes:
+      - ${DB_DATA_LOCATION:?set in Komodo stack env}:/var/lib/postgresql/data
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=vectors.so
+      - -c
+      - search_path="$$user", public, vectors
+      - -c
+      - logging_collector=on
+      - -c
+      - max_wal_size=2GB
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - wal_compression=on
+    networks:
+      - immich
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.storage == true
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+volumes:
+  model-cache:
+
+networks:
+  overlay_network:
+    external: true
+    name: overlay_network
+  immich:

@@ -12,7 +12,6 @@
 #
 # Required Komodo Variables (mark all as secret):
 #   ZIPLINE_POSTGRESQL_PASSWORD
-#   ZIPLINE_POSTGRESQL_PASSWORD_URL  (percent-encoded ZIPLINE_POSTGRESQL_PASSWORD)
 #   ZIPLINE_CORE_SECRET
 #   IMMICH_DB_PASSWORD
 #   FIRESHARE_ADMIN_PASSWORD
@@ -42,8 +41,6 @@ environment = """
 POSTGRESQL_USER = zipline
 POSTGRESQL_DB = zipline
 POSTGRESQL_PASSWORD = [[ZIPLINE_POSTGRESQL_PASSWORD]]
-# URL-encoded form of ZIPLINE_POSTGRESQL_PASSWORD (safe="-._~"), used only in DATABASE_URL.
-POSTGRESQL_PASSWORD_URL = [[ZIPLINE_POSTGRESQL_PASSWORD_URL]]
 CORE_SECRET = [[ZIPLINE_CORE_SECRET]]
 # Add any extra old stack.env pass-throughs here once identified, e.g.
 # CORE_DEFAULT_DOMAIN = zipline.callmetak.com

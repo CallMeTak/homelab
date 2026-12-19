@@ -1,0 +1,15 @@
+# Copy this folder to apps/<name>/ and adjust.
+# Do not commit real env values; put them in .env.example as names only.
+name: <service>
+
+services:
+  app:
+    image: <image>:<tag>
+    restart: unless-stopped
+    environment:
+      EXAMPLE_SECRET: ${EXAMPLE_SECRET:?set in .env}
+    volumes:
+      - ./data:/data
+    ports:
+      # plain Docker on a node: bind to the node's Tailscale IP so only the tailnet reaches it
+      - "${NODE_TAILNET_IP:-127.0.0.1}:8080:80"

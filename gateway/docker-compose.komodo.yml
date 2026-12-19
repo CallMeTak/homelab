@@ -1,0 +1,53 @@
+name: komodo
+
+# Komodo Core + its local Periphery agent, on the VPS.
+# Exposed tailnet-only: the core port is bound to 127.0.0.1 and reached via
+# `tailscale serve --bg --https=443 http://127.0.0.1:9120` on the VPS (or a
+# `tailscale serve --https=8443 ...` / whatever port you prefer).
+# NOT in the public Caddyfile.
+#
+# Env names follow Komodo docs; verify against https://komo.do/docs/setup
+# for the version you deploy.
+
+services:
+  core:
+    image: ${KOMODO_CORE_IMAGE:-mbecker20/komodo:latest}
+    restart: unless-stopped
+    environment:
+      KOMODO_HOST: ${KOMODO_HOST:?set in gateway/komodo.env}
+      KOMODO_LOCAL_AUTH: "true"
+      KOMODO_INIT_ADMIN_USERNAME: ${KOMODO_ADMIN_USER:-admin}
+      KOMODO_INIT_ADMIN_PASSWORD: ${KOMODO_ADMIN_PASS:?set in gateway/komodo.env}
+      KOMODO_DATABASE_ADDRESS: mongo:27017
+      KOMODO_DATABASE_USERNAME: ${KOMODO_DB_USER:-admin}
+      KOMODO_DATABASE_PASSWORD: ${KOMODO_DB_PASS:?set in gateway/komodo.env}
+    ports:
+      - "127.0.0.1:9120:9120"
+    volumes:
+      - ./data/komodo/config:/config
+    depends_on: [mongo]
+    networks: [komodo]
+
+  periphery:
+    image: ${KOMODO_PERIPHERY_IMAGE:-mbecker20/periphery:latest}
+    restart: unless-stopped
+    environment:
+      PERIPHERY_CORE_ADDRESS: http://core:9120
+      PERIPHERY_ROOT_DIRECTORY: /etc/komodo
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /etc/komodo:/etc/komodo
+    networks: [komodo]
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${KOMODO_DB_USER:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${KOMODO_DB_PASS:?set in gateway/komodo.env}
+    volumes:
+      - ./data/komodo/mongo:/data/db
+    networks: [komodo]
+
+networks:
+  komodo:

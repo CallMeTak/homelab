@@ -1,0 +1,39 @@
+{
+	email {$ACME_EMAIL}
+}
+
+# DNS-01 via Cloudflare — no inbound challenge port needed.
+(cloudflare_dns) {
+	tls {
+		dns cloudflare {env.CF_DNS_API_TOKEN}
+	}
+}
+
+# --- logins ----------------------------------------------------------------
+# The one hostname everything depends on. Upstream is the container on the
+# `edge` network.
+auth.callmetak.com {
+	import cloudflare_dns
+	reverse_proxy authentik-server:9000
+}
+
+# --- public services -------------------------------------------------------
+# One block per hostname. Upstream is a node's tailnet name:port (or a
+# VPS-local container name:port on the `edge` network). Add a block only when
+# the hostname is ready to serve; DNS decides when traffic arrives.
+#
+# example.callmetak.com {
+# 	import cloudflare_dns
+# 	reverse_proxy http://unraid.<tailnet>.ts.net:8080
+# }
+
+# --- catch-all -------------------------------------------------------------
+# Anything not listed above gets nothing: no backend, no response body.
+:80 {
+	abort
+}
+:443 {
+	abort
+}
+# NOTE: if Caddy's logs show ACME requests for unknown hostnames, give this
+# catch-all `tls internal` (or on-demand TLS with an `ask` endpoint).

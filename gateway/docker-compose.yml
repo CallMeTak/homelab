@@ -1,0 +1,76 @@
+name: gateway
+
+x-authentik-env: &authentik-env
+  AUTHENTIK_SECRET_KEY: ${AUTHENTIK_SECRET_KEY:?set in gateway/.env}
+  AUTHENTIK_REDIS__HOST: redis
+  AUTHENTIK_POSTGRESQL__HOST: postgres
+  AUTHENTIK_POSTGRESQL__NAME: ${AUTHENTIK_DB_NAME:-authentik}
+  AUTHENTIK_POSTGRESQL__USER: ${AUTHENTIK_DB_USER:-authentik}
+  AUTHENTIK_POSTGRESQL__PASSWORD: ${AUTHENTIK_DB_PASS:?set in gateway/.env}
+  AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
+
+services:
+  caddy:
+    build: ./caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?set in gateway/.env}
+      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:?set in gateway/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+
+  authentik-server:
+    image: ${AUTHENTIK_VERSION:?set in gateway/.env}
+    command: server
+    restart: unless-stopped
+    environment: *authentik-env
+    volumes:
+      - ./data/authentik/media:/media
+      - ./data/authentik/certs:/certs
+      - ./data/authentik/templates:/templates
+    depends_on: [postgres, redis]
+    networks: [edge, backend]
+
+  authentik-worker:
+    image: ${AUTHENTIK_VERSION:?set in gateway/.env}
+    command: worker
+    restart: unless-stopped
+    environment: *authentik-env
+    volumes:
+      - ./data/authentik/media:/media
+      - ./data/authentik/certs:/certs
+      - ./data/authentik/templates:/templates
+    depends_on: [postgres, redis]
+    networks: [backend]
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${AUTHENTIK_DB_NAME:-authentik}
+      POSTGRES_USER: ${AUTHENTIK_DB_USER:-authentik}
+      POSTGRES_PASSWORD: ${AUTHENTIK_DB_PASS:?set in gateway/.env}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    networks: [backend]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    networks: [backend]
+
+networks:
+  edge:
+  backend:
+    internal: true
+
+volumes:
+  caddy_data:
+  caddy_config:

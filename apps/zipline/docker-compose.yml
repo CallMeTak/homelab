@@ -7,7 +7,7 @@ services:
     image: postgres:16
     environment:
       POSTGRES_USER: ${POSTGRESQL_USER:-zipline}
-      POSTGRES_PASSWORD: [redacted] in Komodo stack env}
+      POSTGRES_PASSWORD: $POSTGRESQL_PASSWORD
       POSTGRES_DB: ${POSTGRESQL_DB:-zipline}
     volumes:
       - /mnt/user/appdata/zipline/db/data:/var/lib/postgresql/data
@@ -33,10 +33,10 @@ services:
   zipline:
     image: ghcr.io/diced/zipline:latest
     environment:
-      CORE_SECRET: [redacted] in Komodo stack env}
+      CORE_SECRET: $CORE_SECRET
       CORE_HOST: ${CORE_HOST:-0.0.0.0}
       CORE_PORT: ${CORE_PORT:-3000}
-      DATABASE_URL: postgres://${POSTGRESQL_USER:-zipline}:${POSTGRESQL_PASSWORD}@postgresql:5432/${POSTGRESQL_DB:-zipline}
+      DATABASE_URL: postgres://${POSTGRESQL_USER:-zipline}:$POSTGRESQL_PASSWORD@postgresql:5432/${POSTGRESQL_DB:-zipline}
     volumes:
       - /mnt/user/appdata/zipline/uploads:/zipline/uploads
       - /mnt/user/appdata/zipline/public:/zipline/public

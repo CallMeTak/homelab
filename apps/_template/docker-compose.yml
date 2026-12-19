@@ -7,7 +7,7 @@ services:
   app:
     image: <image>:<tag>
     environment:
-      EXAMPLE_SECRET: [redacted] in Komodo stack env}
+      EXAMPLE_SECRET: $EXAMPLE_SECRET
     volumes:
       - /mnt/user/appdata/<name>:/data
     networks:

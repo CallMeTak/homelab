@@ -9,9 +9,10 @@
   containers.
 - Plain Docker stacks (non-public leftovers such as adguard on the RPi) use a
   server rather than the Swarm.
-- Resource Sync: the authoritative TOML is exported from the Komodo UI (configure a
-  resource, use its export/copy-TOML action) and committed into this folder once you
-  are ready to manage definitions as files. Do not hand-write the schema from memory —
-  field names change between Komodo releases; check https://komo.do/docs/resources.
+- Resource Sync: `komodo/stacks.toml` declares every `apps/<name>` Swarm Stack
+  (branch `feat/komodo`, swarm `homelab-swarm`, `deploy = false` until you deploy
+  each app from the UI). Create one Komodo Resource Sync pointing at that file;
+  secrets are `[[VARIABLE]]` references to Komodo Variables (Settings → Variables,
+  mark secret). Schema: https://komo.do/docs/automate/sync-resources
 - Secrets: Komodo Variables / stack env for convenience; SOPS/age-encrypted files
   in the repo for anything real. Never plaintext env in Git.

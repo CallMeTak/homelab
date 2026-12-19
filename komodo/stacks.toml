@@ -1,0 +1,112 @@
+# Komodo Resource Sync: every Swarm Stack in apps/.
+#
+# Create a Resource Sync in Komodo pointing at this file on branch feat/komodo
+# (repo CallMeTak/homelab, path komodo/stacks.toml). Sync creates/updates the
+# Stack resources. `deploy = false` means it will NOT deploy them; deploy each
+# Stack from the UI once the old Portainer stack on that appdata is stopped.
+# Flip an entry to deploy = true once you want sync to deploy/redeploy it.
+#
+# Secrets stay out of Git: values wrapped in [[NAME]] are Komodo Variables.
+# Create them under Settings -> Variables and tick "secret" for the ones below.
+# Shared config lives inline (branch/repo/swarm/paths).
+#
+# Required Komodo Variables (mark all as secret):
+#   ZIPLINE_POSTGRESQL_PASSWORD
+#   ZIPLINE_CORE_SECRET
+#   IMMICH_DB_PASSWORD
+#   FIRESHARE_ADMIN_PASSWORD
+#   FIRESHARE_SECRET_KEY
+
+[[stack]]
+name = "zipline"
+description = "Zipline upload/share service (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/zipline"
+file_paths = ["docker-compose.yml"]
+environment = """
+POSTGRESQL_USER = zipline
+POSTGRESQL_DB = zipline
+POSTGRESQL_PASSWORD = [[ZIPLINE_POSTGRESQL_PASSWORD]]
+CORE_SECRET = [[ZIPLINE_CORE_SECRET]]
+# Add any extra old stack.env pass-throughs here once identified, e.g.
+# CORE_DEFAULT_DOMAIN = zipline.callmetak.com
+"""
+
+[[stack]]
+name = "immich"
+description = "Immich photo library (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/immich"
+file_paths = ["docker-compose.yml"]
+environment = """
+IMMICH_VERSION = release
+TZ = America/New_York
+DB_USERNAME = immich
+DB_DATABASE_NAME = immich
+DB_PASSWORD = [[IMMICH_DB_PASSWORD]]
+UPLOAD_LOCATION = /mnt/user/immich/library
+DB_DATA_LOCATION = /mnt/user/immich/postgres
+"""
+
+[[stack]]
+name = "jellyfin"
+description = "Jellyfin media server (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/jellyfin"
+file_paths = ["docker-compose.yml"]
+
+[[stack]]
+name = "fireshare"
+description = "FireShare video shares (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/fireshare"
+file_paths = ["docker-compose.yml"]
+environment = """
+DOMAIN = v.callmetak.com
+ADMIN_PASSWORD = [[FIRESHARE_ADMIN_PASSWORD]]
+SECRET_KEY = [[FIRESHARE_SECRET_KEY]]
+"""
+
+[[stack]]
+name = "sabnzbd"
+description = "SABnzbd Usenet client (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/sabnzbd"
+file_paths = ["docker-compose.yml"]
+
+[[stack]]
+name = "seerr"
+description = "Jellyseerr request UI (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/seerr"
+file_paths = ["docker-compose.yml"]

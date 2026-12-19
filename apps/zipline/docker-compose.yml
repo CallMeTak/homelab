@@ -36,9 +36,8 @@ services:
       CORE_SECRET: $CORE_SECRET
       CORE_HOST: ${CORE_HOST:-0.0.0.0}
       CORE_PORT: ${CORE_PORT:-3000}
-      # Password is percent-encoded only here (Postgres gets the raw value).
-      # Keep POSTGRESQL_PASSWORD_URL = urllib.parse.quote(POSTGRESQL_PASSWORD, safe="-._~")
-      DATABASE_URL: postgres://${POSTGRESQL_USER:-zipline}:${POSTGRESQL_PASSWORD_URL:?set in Komodo stack env}@postgresql:5432/${POSTGRESQL_DB:-zipline}
+      # Password must be URL-safe; it is interpolated directly into DATABASE_URL.
+      DATABASE_URL: postgres://${POSTGRESQL_USER:-zipline}:${POSTGRESQL_PASSWORD:?set in Komodo stack env}@postgresql:5432/${POSTGRESQL_DB:-zipline}
     volumes:
       - /mnt/user/appdata/zipline/uploads:/zipline/uploads
       - /mnt/user/appdata/zipline/public:/zipline/public

@@ -53,8 +53,9 @@ See `docs/architecture.md`.
   1. Stateless first: `fireshare`, `seerr`, `jellyfin`, `sabnzbd`.
   2. `zipline` (postgres + app; expect one restart cycle on first boot).
   3. `immich` (server, ML, redis, postgres; expect restart cycle; data paths unchanged).
-- After each stack is healthy: add/verify its block in `gateway/Caddyfile`
-  (`reverse_proxy <service>:<port>`), reload Caddy, test over its explicit
+- After each stack is healthy: verify its `caddy.*` labels in `deploy.labels`
+  (`caddy=<host>`, `caddy.reverse_proxy={{upstreams <port>}}`), check the
+  generated config (`caddy docker-proxy` reloads automatically), test over its explicit
   `A -> VPS` record, then stop and remove the old Portainer / Compose Manager
   project (keep its data).
 - Do not publish ports on Swarm services. Do not leave `container_name`,

@@ -2,8 +2,8 @@ name: zipline
 
 # Swarm stack. Formerly a Portainer plain-Docker stack (stack.env in Portainer).
 # Env now comes from the Komodo stack environment. Any variable the old
-# stack.env passed to the zipline container (CORE_SECRET, CORE_*, FEATURES_*,
-# etc.) must be listed below as a pass-through (`VAR: ${VAR}`).
+# stack.env passed to the zipline container (CORE_SECRET, CORE_*,
+# FEATURES_*, etc.) must be listed below as a pass-through (`VAR: ${VAR}`).
 services:
   postgresql:
     image: postgres:16
@@ -59,6 +59,10 @@ services:
       restart_policy:
         condition: any
         delay: 5s
+      labels:
+        - caddy=zipline.callmetak.com
+        - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
+        - caddy.reverse_proxy={{upstreams 3000}}
       update_config:
         order: stop-first
         parallelism: 1

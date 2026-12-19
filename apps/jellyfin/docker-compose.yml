@@ -31,6 +31,10 @@ services:
           - node.labels.storage == true
       restart_policy:
         condition: any
+      labels:
+        - caddy=jellyfin.callmetak.com
+        - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
+        - caddy.reverse_proxy={{upstreams 8096}}
       update_config:
         order: stop-first
         parallelism: 1

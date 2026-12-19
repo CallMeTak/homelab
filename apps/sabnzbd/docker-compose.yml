@@ -1,8 +1,7 @@
 name: sabnzbd
 
 # Swarm stack. Pinned to unRAID (bind mounts on the array + one unassigned disk).
-# No Caddy upstream: SABnzbd's UI is not published to the public edge; reach it
-# over the tailnet / LAN if needed.
+# Public hostname nzb.callmetak.com comes from the caddy.* labels below.
 services:
   sabnzbd:
     image: lscr.io/linuxserver/sabnzbd:latest
@@ -23,6 +22,10 @@ services:
           - node.labels.storage == true
       restart_policy:
         condition: any
+      labels:
+        - caddy=nzb.callmetak.com
+        - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
+        - caddy.reverse_proxy={{upstreams 8080}}
       update_config:
         order: stop-first
         parallelism: 1

@@ -39,7 +39,7 @@ services:
       # Base Caddyfile (snippets, legacy sites, wildcard). caddy-docker-proxy
       # reads it and merges in sites generated from `caddy.*` labels.
       CADDY_DOCKER_CADDYFILE_PATH: /etc/caddy/Caddyfile
-      CADDY_INGRESS_NETWORKS: backend,overlay_network
+      CADDY_INGRESS_NETWORKS: gateway_backend,overlay_network
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       # Swarm manager socket: caddy-docker-proxy needs a manager to see Swarm

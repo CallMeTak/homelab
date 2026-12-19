@@ -13,6 +13,7 @@
 # Required Komodo Variables (mark all as secret):
 #   ZIPLINE_POSTGRESQL_PASSWORD
 #   ZIPLINE_CORE_SECRET
+#   IMMICH_DB_USERNAME
 #   IMMICH_DB_PASSWORD
 #   FIRESHARE_ADMIN_PASSWORD
 #   FIRESHARE_SECRET_KEY
@@ -60,7 +61,7 @@ file_paths = ["docker-compose.yml"]
 environment = """
 IMMICH_VERSION = release
 TZ = America/New_York
-DB_USERNAME = immich
+DB_USERNAME = [[IMMICH_DB_USERNAME]]
 DB_DATABASE_NAME = immich
 DB_PASSWORD = [[IMMICH_DB_PASSWORD]]
 UPLOAD_LOCATION = /mnt/user/Photos/immich

@@ -76,7 +76,11 @@ services:
         failure_action: rollback
 
   database:
-    image: docker.io/tensorchord/pgvecto-rs:pg14-v0.2.0@sha256:90724186f0a3517cf6914295b5ab410db9ce23190a2d9d0b9dd6463e3fa298f0
+    # Immich 3.0+ dropped pgvecto.rs; this dual image ships VectorChord 0.4.3
+    # and pgvecto.rs 0.2.0 on pg14 so Immich can migrate the existing vectors.
+    # No custom command: shared_preload_libraries, search_path, tuning and the
+    # healthcheck are baked into the immich postgres image.
+    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23
     environment:
       POSTGRES_PASSWORD: $DB_PASSWORD
       POSTGRES_USER: ${DB_USERNAME:?set in Komodo stack env}
@@ -84,20 +88,6 @@ services:
       POSTGRES_INITDB_ARGS: "--data-checksums"
     volumes:
       - ${DB_DATA_LOCATION:?set in Komodo stack env}:/var/lib/postgresql/data
-    command:
-      - postgres
-      - -c
-      - shared_preload_libraries=vectors.so
-      - -c
-      - search_path="$$user", public, vectors
-      - -c
-      - logging_collector=on
-      - -c
-      - max_wal_size=2GB
-      - -c
-      - shared_buffers=512MB
-      - -c
-      - wal_compression=on
     networks:
       - immich
     deploy:

@@ -21,18 +21,28 @@ docker network create agent_mcp
 ```
 
 From the Rakazo deploy directory on the VPS (for example
-`/home/ubuntu/rakazo`), install the overlay and recreate the containers so they
+`/home/ubuntu/rakazo`), install the overlay so future container recreations
 join the network:
 
 ```sh
 cp /path/to/homelab/infra/rakazo/docker-compose.override.yml ./docker-compose.override.yml
-docker compose --env-file .env \
-  -f docker-compose.images.yml \
-  -f docker-compose.override.yml up -d
 ```
 
 The upstream `install-images.sh` automatically includes
 `docker-compose.override.yml` when present in the working directory.
+
+### Initial rollout without recreating Rakazo
+
+If you want to avoid restarting the running Rakazo containers (and avoid
+losing any in-container hotfixes), attach them to the new network directly:
+
+```sh
+docker network connect agent_mcp rakazo-api-1
+docker network connect agent_mcp rakazo-worker-1
+```
+
+Normal `docker compose up -d` recreations will then use the committed override
+automatically.
 
 ## Verify
 

@@ -10,7 +10,7 @@ Every safety control falls into one of three categories:
 
 | Control | What it means | Can a confused or prompt-injected bot bypass it? |
 | --- | --- | --- |
-| **Approval card (runtime)** | Rakazo holds a specific tool call before it runs and resumes it only after Tak picks **Allow once**. Deny or an expired card means the tool does not execute. Requires the tool's rule to be **Ask**, with **Never ask** and permanent approvals disabled. | No, for that tool call. |
+| **Approval card (runtime)** | Rakazo holds a specific tool call before it runs and resumes it only after Tak picks **Allow once**. Deny or an expired card means the tool does not execute. Requires the tool's rule to be **Ask** and **Never ask** mode off. Permanent approvals must stay on elsewhere so saved Allow rules for read-only status tools apply without a card; keep this tool on Ask and never choose Always allow on its card. | No, for that tool call. |
 | **Capability boundary** | The tool, MCP tool, API permission, credential, or network path does not exist for the bot. | No. The request fails or the tool is never offered. |
 | **Prompt instruction** | The bot is told what it may or may not do. | Yes. This is defense in depth and clarity only. |
 
@@ -20,7 +20,7 @@ Programmatic approval is per tool call, not semantic intent:
 
 - `Ask` on `deploy_stack` gates that exact tool. It does not gate `docker stack deploy` run through a shell, another write tool, or a different MCP server.
 - Every tool that can change state, send data out, or run arbitrary commands needs its own **Ask** or **Block** rule. If a broad tool such as shell or browser is allowed, it can act outside the scoped API.
-- **Never ask** and **Always allow** bypass Ask rules. Turn them off in Organization → Policies so Ask is actually enforced.
+- **Never ask** bypasses Ask rules, so keep it off in Organization → Policies. **Permanent approvals** must stay on so saved **Allow** rules for read-only MCP status tools apply without a card; they only bypass Ask for tools you explicitly set to Always allow, so keep risky tools on Ask/Block and never choose Always allow on a deploy card.
 - Review the arguments on the approval card; the card proves Tak approved that exact call, not that the bot's plan is correct.
 
 ## Control matrix
@@ -46,7 +46,7 @@ Status legend: **Built** = present in repo/config; **Active** = verified in the 
 
 These settings make the approval cards real. Do not treat an **Ask** entry as enforced until it is saved, Never ask is off, and Preview shows Ask.
 
-1. **Organization policies:** Settings → Organization → Policies → turn off **Allow Never ask mode** and **Allow permanent approvals**. This makes a saved Never ask fall back to Ask and stops saved Always allow rules from bypassing Ask.
+1. **Organization policies:** Settings → Organization → Policies → turn off **Allow Never ask mode**, but keep **Allow permanent approvals** on. Saved **Allow** rules for read-only MCP status tools need permanent approvals to apply without prompting; Never ask off still makes a saved Never ask fall back to Ask. Keep risky tools on Ask/Block and never choose Always allow on a deploy card.
 2. **Approvals mode:** Settings → Approvals → **Ask**. If the Homelab Ops space should differ, open that space's settings and choose **Customize** next to Approvals.
 3. **Per-tool rules:** Settings → Approvals (or the bot's tool permissions when the MCP server is added):
    - `komodo-mcp-read-only` (Rakazo's name for the `komodo-mcp` bridge; Chief and Steward): status tools **Allow**; everything else **Block**. Never assign it to a bot that needs no Komodo access.
@@ -123,7 +123,7 @@ Setup checklist:
    ```
 4. Confirm `komodo-mcp-ops` advertises only `deploy_stack,get_stack,list_stacks,get_update,wait_for_update` and that `ALLOW_CONFIGURATION_EDIT`, `ALLOW_PRUNE`, and `ALLOW_TERMINAL` remain `false`.
 5. In Rakazo, add the ops MCP server URL (`https://komodo-mcp-ops.callmetak.com/mcp`) with the bearer token. Limit the connection to Stack Builder only. Set tool permissions: `deploy_stack` = Ask; read-only status tools = Default/Allow; block everything else. Connect the read-only endpoint only to Steward/Chief if desired.
-6. Set the operations space Approvals to Ask/Customize. Where available, turn off Allow Never ask mode and Allow permanent approvals in organization policies so risky actions always card. Do not put deploy-capable bots on webhook/email/routine triggers.
+6. Set the operations space Approvals to Ask/Customize. In organization policies, turn off Allow Never ask mode but keep Allow permanent approvals on, so saved Allow rules for read-only MCP status tools work without a card while risky tools stay on Ask/Block; never choose Always allow on a deploy card. Do not put deploy-capable bots on webhook/email/routine triggers.
 
 ## Current rollout status (2026-12-20)
 
@@ -134,7 +134,7 @@ Verified:
 - Both Stack Builder and Homelab Steward also see the connected GitHub tools (47, including write tools) because Rakazo's GitHub integration is scoped per space, not per bot. Tak decided on 2026-12-20 to leave this as-is; for Steward that boundary is prompt-only.
 
 Not yet verified in the UI (control matrix still says **Verify**):
-- Approvals mode **Ask** (Homelab Ops / organization) and Organization → Policies **Never ask** / **permanent approvals** off.
+- Approvals mode **Ask** (Homelab Ops / organization) and Organization → Policies **Never ask** off / **permanent approvals** on, with saved Allow rules only on read-only MCP status tools.
 - Rakazo tool rules: `deploy_stack` = **Ask**; read-only Komodo status tools = **Allow**; every other MCP tool = **Block**; GitHub write tools = **Ask** (or Block where not needed); shell/browser/computer rules.
 - Settings → Approvals → Preview shows `deploy_stack` resolving to **Ask**.
 - Komodo service users are separate, non-admin, and scope-limited (read-only user Read only; deploy user Read + Execute on allowed app Stacks only); API keys have expiry/CIDR where practical.

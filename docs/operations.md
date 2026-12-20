@@ -29,8 +29,8 @@ Status legend: **Built** = present in repo/config; **Active** = verified in the 
 
 | Action or boundary | Wanted control | Enforcement mechanism | Status (2026-12-20) |
 | --- | --- | --- | --- |
-| Deploy or update an existing Komodo Stack | Tak approves first | Rakazo MCP tool `deploy_stack` = **Ask**; only Stack Builder has `komodo-mcp-ops`; its Komodo service user has **Execute** on allowed app Stacks only | **Active** (capability, registry audit 2026-12-20): `komodo-mcp-ops` is in Stack Builder's registry only, and `deploy_stack` is its sole mutation-capable tool. **Verify**: Rakazo `deploy_stack` = **Ask** rule saved + Preview; Komodo service user scoped to Execute on allowed app Stacks only |
-| Read stack/server/update status and health | Allowed without a card | Read-only `komodo-mcp` bridge advertises status tools only and uses a read-only service user; Komodo **Read** masks known secrets and exposes no Logs/Terminal/Inspect tools | **Active** (registry audit 2026-12-20): read-only bridge live and connected; Chief and Homelab Steward each see exactly the 12 read-only tools. **Verify**: Komodo service user is Read-only |
+| Deploy or update an existing Komodo Stack | Tak approves first | Rakazo MCP tool `deploy_stack` = **Ask**; only Stack Builder has `komodo-mcp-ops`; its Komodo service user has **Execute** on allowed app Stacks only | **Active** (capability, registry audit 2026-12-20): `komodo-mcp-ops` is in Stack Builder's registry only, and `deploy_stack` is its sole mutation-capable tool. **Confirmed 2026-12-20**: Rakazo `deploy_stack` = **Ask** rule saved + Preview. **Verify**: Komodo service user scoped to Execute on allowed app Stacks only |
+| Read stack/server/update status and health | Allowed without a card | Read-only `komodo-mcp` bridge advertises status tools only and uses a read-only service user; Komodo **Read** masks known secrets and exposes no Logs/Terminal/Inspect tools | **Active** (registry audit 2026-12-20): read-only bridge live and connected; Chief and Homelab Steward each see exactly the 12 read-only tools. **Confirmed 2026-12-20**: read-only status tools allow without a card. **Verify**: Komodo service user is Read-only |
 | Edit Komodo Stack config, Variables/Secrets, or run Resource Sync | Never by an agent; Tak does it in Komodo | Neither bridge advertises config, variable, secret, or sync tools; `ALLOW_CONFIGURATION_EDIT=false`; Rakazo blocks every other MCP tool | **Active** (registry audit 2026-12-20): neither bridge exposes config/variable/secret/sync tools. **Verify**: Rakazo Block rules for any non-allowlisted MCP tool |
 | Destroy, remove, prune, stop, scale, terminal, raw container logs | Never by an agent | Tools not advertised; `ALLOW_PRUNE=false`, `ALLOW_TERMINAL=false`; Rakazo tool rules **Block** all non-allowlisted MCP tools; contract is Execute only (never Write/admin) | **Active** (capability, registry audit 2026-12-20): neither bridge exposes destroy/prune/terminal/log tools. **Verify**: Rakazo Block rules for non-allowlisted tools |
 | Edit `apps/**` and `komodo/stacks.toml` on `feat/komodo` | Tak approves each write | GitHub MCP write tools set to **Ask**; fine-grained GitHub token limited to `CallMeTak/homelab` | **Verify** GitHub write rules and token scope. Note (2026-12-20): Rakazo's GitHub connection is space-scoped only, so Steward also sees the 47 GitHub tools incl. writes; Tak chose to leave it as-is → prompt-only for Steward |
@@ -40,11 +40,11 @@ Status legend: **Built** = present in repo/config; **Active** = verified in the 
 | Run shell commands or use the bot computer | Tak approves each command, or no capability | For ops bots set shell to **Ask** or **Block**; disable unneeded tools in bot Advanced → Tools; never enable “Use your own computer”; no Docker socket, SSH, Tailscale, or unRAID credentials | **Steering only today** until tool rules are set |
 | Read `.env`, Komodo Variable/Secret values, appdata, raw logs, personal data | Never; no approval path | No secret values in agent APIs, Git, bot memory, or the Team Computer; Komodo Read masks known secrets; no Logs/Inspect/Terminal tools; agents have no host mounts or credentials | **Partial** — API side is capability-limited; if secrets are placed on the Team Computer, shell could read them unless shell is disabled/Ask |
 | Deploy `gateway/`, change DNS/certs, or run infrastructure commands | Human-only | No gateway/DNS credentials in Rakazo bots, MCP servers, or Team Computer; not exposed as a tool | **Steering only if credentials become reachable** — keep them off bot computers and APIs |
-| Change bot instructions, routines, or save approvals/rules | Tak approves | Rakazo always-asks in Ask/Auto for instruction changes and rule suggestions; Never ask disabled org-wide | **Verify** org policies |
+| Change bot instructions, routines, or save approvals/rules | Tak approves | Rakazo always-asks in Ask/Auto for instruction changes and rule suggestions; Never ask disabled org-wide | **Active** (Tak confirmed 2026-12-20): Never ask off, permanent approvals on, saved Allow rules only on read-only MCP status tools |
 
 ## Rakazo configuration required for enforcement
 
-These settings make the approval cards real. Do not treat an **Ask** entry as enforced until it is saved, Never ask is off, and Preview shows Ask.
+These settings make the approval cards real. Do not treat an **Ask** entry as enforced until it is saved, Never ask is off, and Preview shows Ask. Confirmed in the Rakazo UI by Tak on 2026-12-20: Allow Never ask mode off, Allow permanent approvals on, Preview shows deploy_stack → Ask and a read-only status tool → Allow without a card, and no deploy/write tool is in the saved Allow list.
 
 1. **Organization policies:** Settings → Organization → Policies → turn off **Allow Never ask mode**, but keep **Allow permanent approvals** on. Saved **Allow** rules for read-only MCP status tools need permanent approvals to apply without prompting; Never ask off still makes a saved Never ask fall back to Ask. Keep risky tools on Ask/Block and never choose Always allow on a deploy card.
 2. **Approvals mode:** Settings → Approvals → **Ask**. If the Homelab Ops space should differ, open that space's settings and choose **Customize** next to Approvals.
@@ -133,10 +133,12 @@ Verified:
 - **Registry audit (2026-12-20):** Chief and Homelab Steward each see only the 12 `komodo-mcp-read-only` tools — no ops server, no deploy/mutation tool. Stack Builder sees `komodo-mcp-ops` (`deploy_stack`, `get_stack`, `list_stacks`, `get_update`, `wait_for_update`) plus the same 12 read-only tools. `deploy_stack` is the only mutation-capable tool in any bot's registry.
 - Both Stack Builder and Homelab Steward also see the connected GitHub tools (47, including write tools) because Rakazo's GitHub integration is scoped per space, not per bot. Tak decided on 2026-12-20 to leave this as-is; for Steward that boundary is prompt-only.
 
-Not yet verified in the UI (control matrix still says **Verify**):
-- Approvals mode **Ask** (Homelab Ops / organization) and Organization → Policies **Never ask** off / **permanent approvals** on, with saved Allow rules only on read-only MCP status tools.
-- Rakazo tool rules: `deploy_stack` = **Ask**; read-only Komodo status tools = **Allow**; every other MCP tool = **Block**; GitHub write tools = **Ask** (or Block where not needed); shell/browser/computer rules.
-- Settings → Approvals → Preview shows `deploy_stack` resolving to **Ask**.
+Verified in the Rakazo UI by Tak (2026-12-20):
+- Allow Never ask mode off; Allow permanent approvals on.
+- Preview shows `deploy_stack` → **Ask** and a read-only status tool → **Allow** without a card; saved Allow list contains no deploy/write tools.
+
+Not yet verified in the UI:
+- Rakazo Block rules for non-allowlisted MCP tools; GitHub write tools = **Ask** (or Block where not needed); shell/browser/computer rules.
 - Komodo service users are separate, non-admin, and scope-limited (read-only user Read only; deploy user Read + Execute on allowed app Stacks only); API keys have expiry/CIDR where practical.
 - Stack Builder runs on the Team Computer only (no "Use your own computer").
 - GitHub token is fine-grained, limited to `CallMeTak/homelab`; `main` ruleset exists; `gateway/` path protection unresolved.

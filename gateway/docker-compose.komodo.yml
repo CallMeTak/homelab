@@ -109,6 +109,39 @@ services:
       caddy.reverse_proxy: "{{upstreams 3000}}"
       caddy.reverse_proxy.header_up: "Host 127.0.0.1:3000"
 
+  komodo-secret-mcp:
+    # Write-only secret generation for Stack Builder. Generates values inside
+    # the container and creates secret Komodo Variables directly; the MCP tool
+    # never returns a value. Requires an enabled Core admin API key/secret in
+    # komodo-secret-mcp.env (VPS only). No read/list/rotate/delete tools.
+    build: ./komodo-secret-mcp
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp
+    depends_on: [core]
+    env_file: ./komodo-secret-mcp.env
+    environment:
+      KOMODO_ADDRESS: http://core:9120
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "3000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - default
+      - overlay_network
+    labels:
+      caddy: komodo-secret-mcp.callmetak.com
+      caddy.tls.dns: "cloudflare {env.CF_DNS_API_TOKEN}"
+      caddy.reverse_proxy: "{{upstreams 3000}}"
+      caddy.reverse_proxy.header_up: "Host 127.0.0.1:3000"
+
 volumes:
   mongo-data:
   mongo-config:

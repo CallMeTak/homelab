@@ -16,7 +16,8 @@ Bootstrap stack on the Oracle VPS (callmetak.com public edge):
   (or `docker compose cp caddy:/config/caddy/Caddyfile.autosave -`).
 - `authentik-server` + `authentik-worker` — IdP (postgres, redis on a private
   `backend` network)
-- `core` + `periphery` + `mongo` (optional override `docker-compose.komodo.yml`) — Komodo UI, tailnet-only
+- `core` + `periphery` + `mongo` + MCP bridges (optional override `docker-compose.komodo.yml`) — Komodo UI, tailnet-only
+- `komodo-mcp`, `komodo-mcp-ops`, and staged `komodo-secret-mcp` join only the private external network `agent_mcp` (shared with Rakazo `api`/`worker`), never Caddy/public routes
 
 Deployed by hand from this repo because it contains the deploy tooling itself.
 Everything else is deployed through Komodo as Swarm stacks pointing at
@@ -34,6 +35,7 @@ Requirements on the VPS before first start:
 - Docker Swarm is already joined to the homelab Swarm as a **manager** (needed
   for caddy-docker-proxy to see Swarm services), so the external
   `overlay_network` exists and is attachable.
+- The external private network `agent_mcp` exists (`docker network create agent_mcp`).
 - 80/443 open in the Oracle security list / firewall.
 
 Not yet validated against live services — see `docs/migration.md` for order and rollback.

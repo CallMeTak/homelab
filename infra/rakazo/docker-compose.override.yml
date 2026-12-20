@@ -1,0 +1,18 @@
+# Local overlay for the upstream Rakazo deployment on the VPS.
+#
+# The base `docker-compose.images.yml` comes from the upstream Rakazo
+# `install-images.sh` (matching RAKAZO_IMAGE_TAG). This overlay only adds the
+# private `agent_mcp` network to the containers that make outbound MCP calls.
+# It must never expose an MCP port publicly.
+services:
+  api:
+    networks:
+      agent_mcp: {}
+  worker:
+    networks:
+      agent_mcp: {}
+
+networks:
+  agent_mcp:
+    external: true
+    name: agent_mcp

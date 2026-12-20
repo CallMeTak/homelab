@@ -1,9 +1,13 @@
 name: komodo
 
 # Komodo Core + local Periphery + MongoDB on the VPS, based on the upstream
-# mongo.compose.yaml (moghtech/komodo). Run with:
+# mongo.compose.yaml (moghtech/komodo). Run once after `docker network create agent_mcp`:
 #   docker compose -p komodo -f docker-compose.komodo.yml \
 #     --env-file core.env --env-file periphery.env up -d
+#
+# The Komodo MCP bridges join the private `agent_mcp` bridge only; Caddy has no
+# route to them. Rakazo's api/worker containers join the same network through
+# infra/rakazo/docker-compose.override.yml.
 #
 # Core is bound to 127.0.0.1:9120 only. Reach the UI over the tailnet with:
 #   sudo tailscale serve --bg --https=443 http://127.0.0.1:9120
@@ -72,12 +76,7 @@ services:
       KOMODO_ALLOW_TERMINAL: "false"
     networks:
       - default
-      - overlay_network
-    labels:
-      caddy: komodo-mcp.callmetak.com
-      caddy.tls.dns: "cloudflare {env.CF_DNS_API_TOKEN}"
-      caddy.reverse_proxy: "{{upstreams 3000}}"
-      caddy.reverse_proxy.header_up: "Host 127.0.0.1:3000"
+      - agent_mcp
 
   komodo-mcp-ops:
     # Deploy-only, bearer-token MCP bridge for Stack Builder. Its Core API key
@@ -102,12 +101,7 @@ services:
       KOMODO_ALLOW_TERMINAL: "false"
     networks:
       - default
-      - overlay_network
-    labels:
-      caddy: komodo-mcp-ops.callmetak.com
-      caddy.tls.dns: "cloudflare {env.CF_DNS_API_TOKEN}"
-      caddy.reverse_proxy: "{{upstreams 3000}}"
-      caddy.reverse_proxy.header_up: "Host 127.0.0.1:3000"
+      - agent_mcp
 
   komodo-secret-mcp:
     # Write-only secret generation for Stack Builder. Generates values inside
@@ -135,12 +129,7 @@ services:
       start_period: 10s
     networks:
       - default
-      - overlay_network
-    labels:
-      caddy: komodo-secret-mcp.callmetak.com
-      caddy.tls.dns: "cloudflare {env.CF_DNS_API_TOKEN}"
-      caddy.reverse_proxy: "{{upstreams 3000}}"
-      caddy.reverse_proxy.header_up: "Host 127.0.0.1:3000"
+      - agent_mcp
 
 volumes:
   mongo-data:
@@ -148,5 +137,8 @@ volumes:
   keys:
 
 networks:
-  overlay_network:
+  # Private bridge shared only with Rakazo's api/worker containers. The MCP
+  # bridges are not published by Caddy and must never be exposed publicly.
+  agent_mcp:
     external: true
+    name: agent_mcp

@@ -32,6 +32,8 @@ There are intentionally no read, list, rotate, update, or delete tools.
 - MCP clients authenticate with `MCP_BEARER_TOKENS` (comma-separated inbound
   bearer tokens). `/health` is unauthenticated and returns only `{"status":"ok"}`.
 - The container runs read-only, drops capabilities, and has no Docker socket.
-- Expose it through Caddy only to Stack Builder; mark `generate_secret` as
-  **Ask** in Rakazo so every generation needs Tak's approval.
+- Keep it off the public internet: it joins only the private `agent_mcp` Docker
+  network shared with Rakazo's `api`/`worker` containers, and is never labeled
+  for Caddy. Assign it to Stack Builder only; mark `generate_secret` as **Ask**
+  in Rakazo so every generation needs Tak's approval.
 - The tool never asks for a secret value; only the variable name and format.

@@ -27,15 +27,16 @@ Programmatic approval is per tool call, not semantic intent:
 
 Status legend: **Built** = present in repo/config; **Active** = verified in the running system; **Verify** = must be confirmed in Rakazo/GitHub/Komodo before relying on it.
 
-| Action or boundary | Wanted control | Enforcement mechanism | Status (2026-12-19) |
+| Action or boundary | Wanted control | Enforcement mechanism | Status (2026-12-20) |
 | --- | --- | --- | --- |
-| Deploy or update an existing Komodo Stack | Tak approves first | Rakazo MCP tool `deploy_stack` = **Ask**; only Stack Builder has `komodo-mcp-ops`; its Komodo service user has **Execute** on allowed app Stacks only | Built in repo; **Verify** once bridge is live and tool rule saved |
-| Read stack/server/update status and health | Allowed without a card | Read-only `komodo-mcp` bridge advertises status tools only and uses a read-only service user; Komodo **Read** masks known secrets and exposes no Logs/Terminal/Inspect tools | Built in repo; **Verify** once bridge is live |
-| Edit Komodo Stack config, Variables/Secrets, or run Resource Sync | Never by an agent; Tak does it in Komodo | Neither bridge advertises config, variable, secret, or sync tools; `ALLOW_CONFIGURATION_EDIT=false`; Rakazo blocks every other MCP tool | Built in repo; **Verify** advertised tool list after start |
-| Destroy, remove, prune, stop, scale, terminal, raw container logs | Never by an agent | Tools not advertised; `ALLOW_PRUNE=false`, `ALLOW_TERMINAL=false`; Rakazo tool rules **Block** all non-allowlisted MCP tools; contract is Execute only (never Write/admin) | Built in repo; **Verify** advertised list and Block rules |
-| Edit `apps/**` and `komodo/stacks.toml` on `feat/komodo` | Tak approves each write | GitHub MCP write tools set to **Ask**; fine-grained GitHub token limited to `CallMeTak/homelab` | **Verify** GitHub write rules and token scope; do not assume active |
+| Deploy or update an existing Komodo Stack | Tak approves first | Rakazo MCP tool `deploy_stack` = **Ask**; only Stack Builder has `komodo-mcp-ops`; its Komodo service user has **Execute** on allowed app Stacks only | **Active** (capability, registry audit 2026-12-20): `komodo-mcp-ops` is in Stack Builder's registry only, and `deploy_stack` is its sole mutation-capable tool. **Verify**: Rakazo `deploy_stack` = **Ask** rule saved + Preview; Komodo service user scoped to Execute on allowed app Stacks only |
+| Read stack/server/update status and health | Allowed without a card | Read-only `komodo-mcp` bridge advertises status tools only and uses a read-only service user; Komodo **Read** masks known secrets and exposes no Logs/Terminal/Inspect tools | **Active** (registry audit 2026-12-20): read-only bridge live and connected; Chief and Homelab Steward each see exactly the 12 read-only tools. **Verify**: Komodo service user is Read-only |
+| Edit Komodo Stack config, Variables/Secrets, or run Resource Sync | Never by an agent; Tak does it in Komodo | Neither bridge advertises config, variable, secret, or sync tools; `ALLOW_CONFIGURATION_EDIT=false`; Rakazo blocks every other MCP tool | **Active** (registry audit 2026-12-20): neither bridge exposes config/variable/secret/sync tools. **Verify**: Rakazo Block rules for any non-allowlisted MCP tool |
+| Destroy, remove, prune, stop, scale, terminal, raw container logs | Never by an agent | Tools not advertised; `ALLOW_PRUNE=false`, `ALLOW_TERMINAL=false`; Rakazo tool rules **Block** all non-allowlisted MCP tools; contract is Execute only (never Write/admin) | **Active** (capability, registry audit 2026-12-20): neither bridge exposes destroy/prune/terminal/log tools. **Verify**: Rakazo Block rules for non-allowlisted tools |
+| Edit `apps/**` and `komodo/stacks.toml` on `feat/komodo` | Tak approves each write | GitHub MCP write tools set to **Ask**; fine-grained GitHub token limited to `CallMeTak/homelab` | **Verify** GitHub write rules and token scope. Note (2026-12-20): Rakazo's GitHub connection is space-scoped only, so Steward also sees the 47 GitHub tools incl. writes; Tak chose to leave it as-is → prompt-only for Steward |
 | Edit `main` or `gateway/` | Must not happen without Tak | Branch protection/ruleset on `main`; ideally keep `gateway/` in a separately protected path or separate repo because a repo token cannot be path-limited. Until then, only the approval card on GitHub writes plus instruction not to edit `gateway/`. | **Not fully enforced** — `gateway/` is steering + human card review only |
 | Push code, open/merge PRs, post issue/PR comments | Tak approves or is blocked | GitHub write tools **Ask** (or **Block** if the bot does not need them); deploy-capable bots are not on webhook/email/issue triggers | **Verify** tool rules and triggers |
+| Give GitHub access to only some bots in Homelab Ops | Steward gets no GitHub capability | Rakazo's GitHub connection is scoped per space only — no per-bot toggle in the UI | **Not enforceable in Rakazo today** — with all three bots in Homelab Ops, Steward sees GitHub tools too; Tak accepted this on 2026-12-20 (prompt-only boundary for Steward) |
 | Run shell commands or use the bot computer | Tak approves each command, or no capability | For ops bots set shell to **Ask** or **Block**; disable unneeded tools in bot Advanced → Tools; never enable “Use your own computer”; no Docker socket, SSH, Tailscale, or unRAID credentials | **Steering only today** until tool rules are set |
 | Read `.env`, Komodo Variable/Secret values, appdata, raw logs, personal data | Never; no approval path | No secret values in agent APIs, Git, bot memory, or the Team Computer; Komodo Read masks known secrets; no Logs/Inspect/Terminal tools; agents have no host mounts or credentials | **Partial** — API side is capability-limited; if secrets are placed on the Team Computer, shell could read them unless shell is disabled/Ask |
 | Deploy `gateway/`, change DNS/certs, or run infrastructure commands | Human-only | No gateway/DNS credentials in Rakazo bots, MCP servers, or Team Computer; not exposed as a tool | **Steering only if credentials become reachable** — keep them off bot computers and APIs |
@@ -48,12 +49,12 @@ These settings make the approval cards real. Do not treat an **Ask** entry as en
 1. **Organization policies:** Settings → Organization → Policies → turn off **Allow Never ask mode** and **Allow permanent approvals**. This makes a saved Never ask fall back to Ask and stops saved Always allow rules from bypassing Ask.
 2. **Approvals mode:** Settings → Approvals → **Ask**. If the Homelab Ops space should differ, open that space's settings and choose **Customize** next to Approvals.
 3. **Per-tool rules:** Settings → Approvals (or the bot's tool permissions when the MCP server is added):
-   - `komodo-mcp` (read-only, Steward and optionally Chief): status tools **Allow**; everything else **Block**. Never assign it to a bot that needs no Komodo access.
+   - `komodo-mcp-read-only` (Rakazo's name for the `komodo-mcp` bridge; Chief and Steward): status tools **Allow**; everything else **Block**. Never assign it to a bot that needs no Komodo access.
    - `komodo-mcp-ops` (Stack Builder only): `deploy_stack` = **Ask**; `get_stack`, `list_stacks`, `get_update`, `wait_for_update` = **Allow**; every other tool = **Block**.
    - GitHub write tools (`create_or_update_file`, `push_files`, `create_pull_request`, `merge_pull_request`, `add_issue_comment`, etc.) = **Ask** for Stack Builder; block the ones a bot does not need. Read-only GitHub tools can be Allow.
    - Shell / computer / browser / messaging / payments = **Block** for ops bots unless a specific need is documented; shell at minimum **Ask**.
 4. **Disable unneeded tools:** each bot → Advanced → Tools → disable tools the bot should never call. This removes the capability rather than relying on instructions.
-5. **Assign MCP servers narrowly:** connect `komodo-mcp-ops` only to Stack Builder; connect `komodo-mcp` only to Steward (and Chief if needed). Do not let a shared/default-space bot inherit the deploy server.
+5. **Assign MCP servers narrowly:** connect `komodo-mcp-ops` only to Stack Builder; connect `komodo-mcp-read-only` only to Steward (and Chief if needed). Do not let a shared/default-space bot inherit the deploy server.
 6. **No external triggers for deploy-capable identities:** Stack Builder stays chat-driven. Do not attach webhooks, email, or routines to it. A routine or automated comment workflow gets a non-deploy assistant with read-only or GitHub-only tools.
 7. **Verify with Preview:** Settings → Approvals → **Preview** before use: a sample `deploy_stack` call must resolve to **Ask**, and every destructive/other MCP tool to **Block**. Unattended approval cards expire after 30 minutes by default and count as denied.
 
@@ -104,10 +105,10 @@ Prefer a dedicated **Homelab Ops** Rakazo space for ops agents so their chats, m
 
 There are two separate MCP bridges, each with its own bearer token and its own Komodo Core service-user API key:
 
-| Bridge | File | Komodo permission | Rakazo use |
-| --- | --- | --- | --- |
-| `komodo-mcp` | `gateway/komodo-mcp.env` | Read-only service user | Homelab Steward / Chief summaries |
-| `komodo-mcp-ops` | `gateway/komodo-mcp-ops.env` | Separate non-admin service user with Read + Execute on allowed app Stacks only | Stack Builder only; deploy requires Ask approval |
+| Bridge | Endpoint | File | Komodo permission | Rakazo server name → who has it (verified 2026-12-20) |
+| --- | --- | --- | --- | --- |
+| `komodo-mcp` | `https://komodo-mcp.callmetak.com/mcp` | `gateway/komodo-mcp.env` | Read-only service user | `komodo-mcp-read-only` → Chief and Homelab Steward (12 read-only tools each) |
+| `komodo-mcp-ops` | `https://komodo-mcp-ops.callmetak.com/mcp` | `gateway/komodo-mcp-ops.env` | Separate non-admin service user with Read + Execute on allowed app Stacks only | `komodo-mcp-ops` → Stack Builder only (`deploy_stack`, `get_stack`, `list_stacks`, `get_update`, `wait_for_update`); deploy requires Ask approval |
 
 Both endpoints are defined in `gateway/docker-compose.komodo.yml` and use `https://<endpoint>.callmetak.com/mcp` with a bearer token.
 
@@ -124,17 +125,27 @@ Setup checklist:
 5. In Rakazo, add the ops MCP server URL (`https://komodo-mcp-ops.callmetak.com/mcp`) with the bearer token. Limit the connection to Stack Builder only. Set tool permissions: `deploy_stack` = Ask; read-only status tools = Default/Allow; block everything else. Connect the read-only endpoint only to Steward/Chief if desired.
 6. Set the operations space Approvals to Ask/Customize. Where available, turn off Allow Never ask mode and Allow permanent approvals in organization policies so risky actions always card. Do not put deploy-capable bots on webhook/email/routine triggers.
 
-## Current rollout status (2026-12-19)
+## Current rollout status (2026-12-20)
 
-- **Homelab Ops** space exists, but Chief, Stack Builder, and Homelab Steward still live in the default workspace space. Move/recreate them before treating the space boundary as active.
-- Both Komodo MCP bridges are defined in `gateway/docker-compose.komodo.yml`, but neither was live/verified as of 2026-12-19; no Komodo MCP tools are connected to agents yet.
-- Rakazo approval rules, Organization policies, GitHub token scope, and branch rulesets have **not** been verified in this session. The control matrix status column must be updated after they are checked in the UI; until then, only the capability limits actually present in running services count.
+Verified:
+- **Homelab Ops** space contains Chief, Stack Builder, and Homelab Steward.
+- Both Komodo MCP bridges (`komodo-mcp` read-only and `komodo-mcp-ops`) are live on the VPS and connected in Rakazo to the Homelab Ops space; connection tests passed.
+- **Registry audit (2026-12-20):** Chief and Homelab Steward each see only the 12 `komodo-mcp-read-only` tools — no ops server, no deploy/mutation tool. Stack Builder sees `komodo-mcp-ops` (`deploy_stack`, `get_stack`, `list_stacks`, `get_update`, `wait_for_update`) plus the same 12 read-only tools. `deploy_stack` is the only mutation-capable tool in any bot's registry.
+- Both Stack Builder and Homelab Steward also see the connected GitHub tools (47, including write tools) because Rakazo's GitHub integration is scoped per space, not per bot. Tak decided on 2026-12-20 to leave this as-is; for Steward that boundary is prompt-only.
+
+Not yet verified in the UI (control matrix still says **Verify**):
+- Approvals mode **Ask** (Homelab Ops / organization) and Organization → Policies **Never ask** / **permanent approvals** off.
+- Rakazo tool rules: `deploy_stack` = **Ask**; read-only Komodo status tools = **Allow**; every other MCP tool = **Block**; GitHub write tools = **Ask** (or Block where not needed); shell/browser/computer rules.
+- Settings → Approvals → Preview shows `deploy_stack` resolving to **Ask**.
+- Komodo service users are separate, non-admin, and scope-limited (read-only user Read only; deploy user Read + Execute on allowed app Stacks only); API keys have expiry/CIDR where practical.
+- Stack Builder runs on the Team Computer only (no "Use your own computer").
+- GitHub token is fine-grained, limited to `CallMeTak/homelab`; `main` ruleset exists; `gateway/` path protection unresolved.
 
 ## Oversight
 
-Homelab Steward runs a read-only daily check (08:00 America/New_York) over Git and, once connected, read-only Komodo state. Reports stay concise: actionable findings with proposed next steps, or a single all-clear line. Steward messages Stack Builder with proposed changes; Stack Builder edits Git and asks Tak before deploying.
+Homelab Steward runs a read-only daily check (08:00 America/New_York) over Git and read-only Komodo state (connected 2026-12-20). Reports stay concise: actionable findings with proposed next steps, or a single all-clear line. Steward messages Stack Builder with proposed changes; Stack Builder edits Git and asks Tak before deploying.
 
-When read-only Komodo MCP is not connected, Steward must state that status is unavailable rather than guessing.
+If read-only Komodo MCP is unavailable, Steward must state that status is unavailable rather than guessing.
 
 ## Deferred observability
 

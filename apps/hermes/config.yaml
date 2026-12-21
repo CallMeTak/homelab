@@ -1,0 +1,26 @@
+# Hermes managed config overlay. Mounted read-only at /etc/hermes/config.yaml
+# by the `hermes-agent` service (compose `configs:`). Hermes deep-merges this
+# over the user config in /opt/data/config.yaml, managed values winning per
+# leaf, so the Webapp settings below are version-controlled here and nothing
+# has to be edited inside the hermes-data volume.
+#
+# Swarm configs are immutable: when this file changes, bump the config name in
+# docker-compose.yml (webapp_config_v1 -> webapp_config_v2).
+webapp:
+  # Built-in gateway Webapp (port 9120). The legacy dashboard (9119) stays off.
+  enabled: true
+  # Must be 0.0.0.0 inside the container: the default 127.0.0.1 is the
+  # container loopback that Caddy on overlay_network cannot reach.
+  host: 0.0.0.0
+  port: 9120
+  # HTTPS address the browser opens (Caddy terminates TLS); Hermes builds its
+  # sign-in callback from this.
+  public_url: "https://hermes.callmetak.com"
+
+dashboard:
+  # overlay_network subnet (10.0.1.0/24): Caddy's connections arrive from
+  # here, so this is the only non-loopback peer whose X-Forwarded-Proto /
+  # X-Forwarded-For headers Hermes trusts (Secure cookies, real client IP).
+  # Hermes rejects *, 0.0.0.0/0 and ::/0.
+  trusted_proxies:
+    - "10.0.1.0/24"

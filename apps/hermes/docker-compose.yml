@@ -26,6 +26,12 @@ services:
       # Named volumes so state.db keeps working SQLite WAL on native ext4.
       - hermes-data:/opt/data
       - hermes-vaults:/opt/vaults
+    configs:
+      # Managed overlay (webapp block + dashboard.trusted_proxies). Hermes
+      # merges it over /opt/data/config.yaml. Immutable in Swarm: bump the
+      # config name in `configs:` below when apps/hermes/config.yaml changes.
+      - source: webapp_config_v1
+        target: /etc/hermes/config.yaml
     networks:
       - overlay_network
       - hermes
@@ -211,6 +217,10 @@ services:
         order: stop-first
         parallelism: 1
         failure_action: rollback
+
+configs:
+  webapp_config_v1:
+    file: ./config.yaml
 
 volumes:
   hermes-data:

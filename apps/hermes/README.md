@@ -62,16 +62,21 @@ host; switch to Authentik OIDC when ready (replace the three
      public_url: "https://hermes.callmetak.com"
    dashboard:
      trusted_proxies:
-       - "<overlay_network subnet>"
+       - "10.0.1.0/24"
    ```
 
-   `trusted_proxies` must be the `overlay_network` subnet (Caddy's proxy
-   connections come from there); find it on the VPS with
-   `docker network inspect overlay_network --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'`.
+   `trusted_proxies` is the `overlay_network` subnet (from the VPS:
+   `docker network inspect overlay_network --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'`)
+   — the only non-loopback source whose `X-Forwarded-Proto` / `X-Forwarded-For`
+   headers Hermes trusts, so sign-in cookies get `Secure` and Hermes builds
+   `https://` callbacks. Hermes rejects `*`, `0.0.0.0/0` and `::/0`.
 
-   Swarm configs are immutable: if `config.yaml` content changes later, bump
-   the config name in `docker-compose.yml` (e.g. `hermes_config_v2`), otherwise
-   `docker stack deploy` fails with "already exists".
+   The compose `configs:` entry is named `webapp_config_v1` (Swarm object
+   `hermes_webapp_config_v1`). Swarm configs are immutable: if `config.yaml`
+   content changes later, bump the name in `docker-compose.yml`
+   (`webapp_config_v2`), otherwise `docker stack deploy` keeps the old content.
+   Komodo copies it because `komodo/stacks.toml` lists `config.yaml` in the
+   hermes stack's `file_paths`.
 
 3. **Caddyfile change**: the static `hermes.callmetak.com` block was removed
    from `gateway/Caddyfile`; the site is generated from the `caddy.*` labels on

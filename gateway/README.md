@@ -8,8 +8,11 @@ Bootstrap stack on the Oracle VPS (callmetak.com public edge):
   container on the VPS (a Swarm manager) and talks to Swarm services over the
   overlay, which itself rides the Tailscale links.
   Image: `homeall/caddy-reverse-proxy-cloudflare` (Caddy + caddy-docker-proxy +
-  cloudflare DNS; no custom build). It mounts the Swarm manager's Docker socket
-  to read `caddy.*` service labels and merge them with the base `Caddyfile`.
+  cloudflare DNS; no custom build). It reads `caddy.*` service labels through
+  the `socket-proxy` service (`tecnativa/docker-socket-proxy`, read-only: only
+  GET endpoints needed by caddy-docker-proxy, `POST=0`, private `socket`
+  network) and merges them with the base `Caddyfile`. Caddy itself no longer
+  mounts the Docker socket.
   `Caddyfile` holds global options, snippets, the legacy blocks and the
   wildcard; live services are routed by `deploy.labels` in their compose files.
   Generated config: `docker exec caddy cat /config/caddy/Caddyfile.autosave`

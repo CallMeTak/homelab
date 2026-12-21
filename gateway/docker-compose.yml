@@ -40,14 +40,37 @@ services:
       # reads it and merges in sites generated from `caddy.*` labels.
       CADDY_DOCKER_CADDYFILE_PATH: /etc/caddy/Caddyfile
       CADDY_INGRESS_NETWORKS: gateway_backend,overlay_network
+      # Read-only Docker API through the private socket proxy (see socket-proxy).
+      DOCKER_HOST: tcp://socket-proxy:2375
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # Swarm manager socket: caddy-docker-proxy needs a manager to see Swarm
-      # services (the VPS is a manager). Root-equivalent on the VPS.
-      - /var/run/docker.sock:/var/run/docker.sock
       - caddy_data:/data
       - caddy_config:/config
-    networks: [backend, overlay_network]
+    networks: [backend, overlay_network, socket]
+    depends_on: [socket-proxy]
+
+  socket-proxy:
+    # Read-only filter in front of the Swarm manager Docker socket for
+    # caddy-docker-proxy. Only the read endpoints it uses are enabled; POST=0
+    # rejects all writes. Not published: reachable only on the internal
+    # `socket` network. The :ro socket mount is hygiene; the proxy enforces
+    # read-only API access (a plain :ro socket mount on Caddy would not).
+    image: tecnativa/docker-socket-proxy:3.4@sha256:c515059ceacd2c91caae8c89476d2bdd16d5380cd87fd408dabc11a1ba106c78
+    restart: unless-stopped
+    environment:
+      CONTAINERS: "1"
+      SERVICES: "1"
+      TASKS: "1"
+      NETWORKS: "1"
+      CONFIGS: "1"
+      INFO: "1"
+      EVENTS: "1"
+      POST: "0"
+      # PING and VERSION stay at their safe default (1).
+      # SECRETS, SWARM, NODES, EXEC, IMAGES, VOLUMES remain denied (0).
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [socket]
 
   authentik-server:
     image: ghcr.io/goauthentik/server:${AUTHENTIK_VERSION:-2026.11.1}
@@ -95,6 +118,8 @@ services:
 
 networks:
   backend:
+    internal: true
+  socket:
     internal: true
   overlay_network:
     external: true

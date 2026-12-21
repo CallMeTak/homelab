@@ -14,7 +14,7 @@ services:
       DATABASE_URI: "sqlite://./data/db.sqlite"
 
       # --- Usenet engine & providers ---
-      USENET_PROVIDERS: '[{"id":"eweka","name":"Eweka","host":"news.eweka.nl","port":563,"tls":true,"username":"${EWEKA_USERNAME}","password":"${EWEKA_PASSWORD}","maxConnections":50,"priority":0,"isBackup":false,"enabled":true}]'
+      USENET_PROVIDERS: '[{"id":"eweka","name":"Eweka","host":"news.eweka.nl","port":563,"tls":true,"username":"${EWEKA_USERNAME}","password":"${EWEKA_PASSWORD}","maxConnections":50,"priority":0,"isBackup":false,"enabled":true},{"id":"easynews","name":"EasyNews","host":"news.easynews.com","port":563,"tls":true,"username":"${EASYNEWS_USERNAME}","password":"${EASYNEWS_PASSWORD}","maxConnections":50,"priority":0,"isBackup":false,"enabled":true}]'
       USENET_PERFORMANCE_PROFILE: "balanced"
       USENET_VERIFY_MODE: "census"
       USENET_MATROSKA_HOLE_FILL: "true"

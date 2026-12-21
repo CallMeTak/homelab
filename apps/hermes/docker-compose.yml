@@ -7,12 +7,12 @@ services:
     command: gateway run
     environment:
       TZ: ${TZ:-America/New_York}
-      HERMES_DASHBOARD: "1"
-      HERMES_DASHBOARD_HOST: 0.0.0.0
-      HERMES_DASHBOARD_AUTH_PROVIDER: oidc
-      HERMES_DASHBOARD_OIDC_ISSUER: https://authentik.callmetak.com/application/o/hermes-web-ui/
-      HERMES_DASHBOARD_OIDC_CLIENT_ID: ${HERMES_OIDC_CLIENT_ID:?set in Komodo stack env}
-      HERMES_DASHBOARD_OIDC_CLIENT_SECRET: ${HERMES_OIDC_CLIENT_SECRET:?set in Komodo stack env}
+      # Built-in Webapp sign-in gate: temporary username/password provider
+      # (HERMES_DASHBOARD_BASIC_AUTH_*). The legacy dashboard (9119) is not
+      # enabled. Swap to OIDC once the Authentik provider is ready.
+      HERMES_DASHBOARD_BASIC_AUTH_USERNAME: ${HERMES_WEBAPP_USERNAME:-tak}
+      HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${HERMES_WEBAPP_PASSWORD:?set in Komodo stack env}
+      HERMES_DASHBOARD_BASIC_AUTH_SECRET: ${HERMES_WEBAPP_AUTH_SECRET:?set in Komodo stack env}
       HERMES_UID: "10000"
       HERMES_GID: "10000"
       HERMES_HOME: /opt/data

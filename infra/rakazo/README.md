@@ -165,14 +165,14 @@ Check that both Rakazo callers and the MCP bridges are attached:
 docker network inspect agent_mcp --format '{{range .Containers}}{{.Name}} {{end}}'
 docker exec rakazo-api-1 printenv MCP_ALLOW_PRIVATE_ENDPOINT
 docker exec rakazo-worker-1 printenv MCP_ALLOW_PRIVATE_ENDPOINT
-docker exec rakazo-api-1 getent hosts komodo-mcp komodo-mcp-ops komodo-secret-mcp
-docker exec rakazo-worker-1 getent hosts komodo-mcp komodo-mcp-ops komodo-secret-mcp
+docker exec rakazo-api-1 getent hosts komodo-mcp-proxy komodo-secret-mcp
+docker exec rakazo-worker-1 getent hosts komodo-mcp-proxy komodo-secret-mcp
 ```
 
 Expected internal MCP server URLs in Rakazo:
 
-- `http://komodo-mcp:3000/mcp`
-- `http://komodo-mcp-ops:3000/mcp`
+- `http://komodo-mcp-proxy:3000/mcp` (read-only; proxy rewrites Host for komodo-mcp)
+- `http://komodo-mcp-proxy:3001/mcp` (ops; proxy rewrites Host for komodo-mcp-ops)
 - `http://komodo-secret-mcp:3000/mcp` (once the secret bridge is configured)
 
 Verify the hotfixes after any container recreation:

@@ -1,0 +1,25 @@
+# Internal Host-header rewrite in front of the Komodo MCP bridges.
+#
+# komodo-mcp v0.9.0 binds 0.0.0.0:3000 and its Streamable HTTP transport only
+# accepts loopback Host headers (localhost, 127.0.0.1, ::1). Requests using
+# the Docker service hostname are rejected with HTTP 403
+# "Forbidden: Host header is not allowed". Caddy keeps the connection on the
+# private agent_mcp network and rewrites only the Host header. No ports are
+# published.
+
+{
+	admin off
+	auto_https off
+}
+
+:3000 {
+	reverse_proxy komodo-mcp:3000 {
+		header_up Host localhost
+	}
+}
+
+:3001 {
+	reverse_proxy komodo-mcp-ops:3000 {
+		header_up Host localhost
+	}
+}

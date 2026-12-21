@@ -103,6 +103,18 @@ services:
       - default
       - agent_mcp
 
+  komodo-mcp-proxy:
+    # Host-header rewrite for komodo-mcp v0.9.0, whose Streamable HTTP layer
+    # rejects the Docker service hostname (403 "Host header is not allowed").
+    # Keeps both bridges on agent_mcp; no host ports are published.
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [komodo-mcp, komodo-mcp-ops]
+    volumes:
+      - ./Caddyfile.mcp:/etc/caddy/Caddyfile:ro
+    networks:
+      - agent_mcp
+
   komodo-secret-mcp:
     # Write-only secret generation for Stack Builder. Generates values inside
     # the container and creates secret Komodo Variables directly; the MCP tool

@@ -17,7 +17,7 @@ Bootstrap stack on the Oracle VPS (callmetak.com public edge):
 - `authentik-server` + `authentik-worker` — IdP (postgres, redis on a private
   `backend` network)
 - `core` + `periphery` + `mongo` + MCP bridges (optional override `docker-compose.komodo.yml`) — Komodo UI, tailnet-only
-- `komodo-mcp`, `komodo-mcp-ops`, and staged `komodo-secret-mcp` join only the private external network `agent_mcp` (shared with Rakazo `api`/`worker`), never Caddy/public routes
+- `komodo-mcp`, `komodo-mcp-ops`, and staged `komodo-secret-mcp` join only the private external network `agent_mcp` (shared with Rakazo `api`/`worker`), never Caddy/public routes; `komodo-mcp-proxy` is an internal Caddy sidecar on `agent_mcp` that rewrites the Host header for komodo-mcp v0.9.0 (`http://komodo-mcp-proxy:3000/mcp` read-only, `:3001` ops)
 
 Deployed by hand from this repo because it contains the deploy tooling itself.
 Everything else is deployed through Komodo as Swarm stacks pointing at

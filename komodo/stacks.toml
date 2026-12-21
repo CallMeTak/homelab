@@ -26,6 +26,12 @@
 #   AIOSTREAMS_TMDB_ACCESS_TOKEN
 #   AIOSTREAMS_TVDB_API_KEY
 #   N8N_RUNNERS_AUTH_TOKEN
+#   HERMES_OIDC_CLIENT_ID
+#   HERMES_OIDC_CLIENT_SECRET
+#   HERMES_FIRECRAWL_API_KEY
+#   HERMES_API_SERVER_KEY
+#   HERMES_POSTGRES_PASSWORD
+#   HERMES_SEARXNG_SECRET
 
 [[stack]]
 name = "zipline"
@@ -156,4 +162,25 @@ run_directory = "apps/n8n"
 file_paths = ["docker-compose.yml"]
 environment = """
 N8N_RUNNERS_AUTH_TOKEN = [[N8N_RUNNERS_AUTH_TOKEN]]
+"""
+
+[[stack]]
+name = "hermes"
+description = "Hermes agent + SearXNG/Firecrawl sidecars (Swarm, VPS)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/hermes"
+file_paths = ["docker-compose.yml"]
+environment = """
+TZ = America/New_York
+HERMES_OIDC_CLIENT_ID = [[HERMES_OIDC_CLIENT_ID]]
+HERMES_OIDC_CLIENT_SECRET = [[HERMES_OIDC_CLIENT_SECRET]]
+HERMES_FIRECRAWL_API_KEY = [[HERMES_FIRECRAWL_API_KEY]]
+HERMES_API_SERVER_KEY = [[HERMES_API_SERVER_KEY]]
+HERMES_POSTGRES_PASSWORD = [[HERMES_POSTGRES_PASSWORD]]
+HERMES_SEARXNG_SECRET = [[HERMES_SEARXNG_SECRET]]
 """

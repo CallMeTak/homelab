@@ -1,0 +1,223 @@
+# Hermes stack (Swarm, pinned to the Oracle VPS).
+# Public entry: hermes.callmetak.com -> hermes-agent:9120 via caddy.* labels.
+# Everything else talks over the private `hermes` stack network only.
+services:
+  hermes-agent:
+    image: nousresearch/hermes-agent:v1.0.8@sha256:9e2becbb852d515be0261ae813bffbfc5bd0389446e90e7518f93b4d58be90a0
+    command: gateway run
+    environment:
+      TZ: ${TZ:-America/New_York}
+      HERMES_DASHBOARD: "1"
+      HERMES_DASHBOARD_HOST: 0.0.0.0
+      HERMES_DASHBOARD_AUTH_PROVIDER: oidc
+      HERMES_DASHBOARD_OIDC_ISSUER: https://authentik.callmetak.com/application/o/hermes-web-ui/
+      HERMES_DASHBOARD_OIDC_CLIENT_ID: ${HERMES_OIDC_CLIENT_ID:?set in Komodo stack env}
+      HERMES_DASHBOARD_OIDC_CLIENT_SECRET: ${HERMES_OIDC_CLIENT_SECRET:?set in Komodo stack env}
+      HERMES_UID: "10000"
+      HERMES_GID: "10000"
+      HERMES_HOME: /opt/data
+      SEARXNG_URL: http://searxng:8080
+      FIRECRAWL_API_URL: http://firecrawl:3002
+      FIRECRAWL_API_KEY: ${HERMES_FIRECRAWL_API_KEY:?set in Komodo stack env}
+      API_SERVER_KEY: ${HERMES_API_SERVER_KEY:?set in Komodo stack env}
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_ENABLED: "true"
+    volumes:
+      # Named volumes so state.db keeps working SQLite WAL on native ext4.
+      - hermes-data:/opt/data
+      - hermes-vaults:/opt/vaults
+    networks:
+      - overlay_network
+      - hermes
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.vps == true
+      restart_policy:
+        condition: any
+        delay: 5s
+      labels:
+        - caddy=hermes.callmetak.com
+        - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
+        - caddy.reverse_proxy={{upstreams 9120}}
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+  searxng:
+    image: searxng/searxng:2026.12.20-7338ddb46@sha256:2b47da01dfc34514f5ccd2f1e20e0577393ab357647e1aeeef3154b8b34275e7
+    environment:
+      TZ: ${TZ:-America/New_York}
+      SEARXNG_BASE_URL: http://searxng:8080/
+      SEARXNG_SECRET: ${HERMES_SEARXNG_SECRET:?set in Komodo stack env}
+    networks:
+      - hermes
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.vps == true
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+  playwright-service:
+    image: ghcr.io/firecrawl/playwright-service@sha256:937fd57c1f093a2117d40ce0493bee4c9743ecc37f79564653b67425750903d6
+    environment:
+      TZ: ${TZ:-America/New_York}
+      PORT: "3000"
+      MAX_CONCURRENT_PAGES: "5"
+    networks:
+      - hermes
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.vps == true
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 2G
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+  firecrawl:
+    # Self-hosted Firecrawl API (upstream compose renamed `api` -> using
+    # `firecrawl` so hermes-agent's FIRECRAWL_API_URL=http://firecrawl:3002
+    # keeps working). No published port.
+    image: ghcr.io/firecrawl/firecrawl:2.11.984@sha256:5623387f26458d55a15963feb3f40198f617cdfc0353918ab5060fe4dc9b432e
+    command: node dist/src/harness.js --start-docker
+    environment:
+      TZ: ${TZ:-America/New_York}
+      HOST: 0.0.0.0
+      PORT: "3002"
+      WORKER_PORT: "3005"
+      ENV: local
+      HARNESS_STARTUP_TIMEOUT_MS: "60000"
+      REDIS_URL: redis://redis:6379
+      REDIS_RATE_LIMIT_URL: redis://redis:6379
+      PLAYWRIGHT_MICROSERVICE_URL: http://playwright-service:3000/scrape
+      SEARXNG_ENDPOINT: http://searxng:8080
+      NUQ_RABBITMQ_URL: amqp://rabbitmq:5672
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${HERMES_POSTGRES_PASSWORD:?set in Komodo stack env}
+      POSTGRES_DB: postgres
+      POSTGRES_HOST: nuq-postgres
+      POSTGRES_PORT: "5432"
+      # Tuned for the 4 OCPU / 24 GB VPS (upstream defaults: 8/10/5/5).
+      NUM_WORKERS_PER_QUEUE: "4"
+      CRAWL_CONCURRENT_REQUESTS: "5"
+      MAX_CONCURRENT_JOBS: "3"
+      BROWSER_POOL_SIZE: "3"
+    networks:
+      - hermes
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.vps == true
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 4G
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+  rabbitmq:
+    image: rabbitmq:4.4.2-management-alpine@sha256:6d46b6db6905068152b2930d3301ec7a8ab5ed4b287e2c8f57f23c86a338cd5a
+    command: rabbitmq-server
+    environment:
+      TZ: ${TZ:-America/New_York}
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    networks:
+      - hermes
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.vps == true
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+  nuq-postgres:
+    image: ghcr.io/firecrawl/nuq-postgres@sha256:c2e33ff3b8d462800132cb4d9d00ea0069fb046784a85b471293931386b35fc5
+    environment:
+      TZ: ${TZ:-America/New_York}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${HERMES_POSTGRES_PASSWORD:?set in Komodo stack env}
+      POSTGRES_DB: postgres
+    volumes:
+      - firecrawl-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - hermes
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.vps == true
+      restart_policy:
+        condition: any
+      resources:
+        limits:
+          memory: 2G
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+  redis:
+    image: redis:8.8-alpine@sha256:4b830f6ad71812b89ad3b7763b41db50258020b466deed3be33cfd60b40a0180
+    command: ["redis-server", "--bind", "0.0.0.0"]
+    environment:
+      TZ: ${TZ:-America/New_York}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping || exit 1"]
+    networks:
+      - hermes
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.vps == true
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+volumes:
+  hermes-data:
+  hermes-vaults:
+  firecrawl-postgres-data:
+
+networks:
+  overlay_network:
+    external: true
+  hermes:

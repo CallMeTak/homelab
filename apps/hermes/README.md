@@ -75,8 +75,10 @@ host; switch to Authentik OIDC when ready (replace the three
    `hermes_webapp_config_v1`). Swarm configs are immutable: if `config.yaml`
    content changes later, bump the name in `docker-compose.yml`
    (`webapp_config_v2`), otherwise `docker stack deploy` keeps the old content.
-   Komodo copies it because `komodo/stacks.toml` lists `config.yaml` in the
-   hermes stack's `file_paths`.
+   `file_paths` in `komodo/stacks.toml` lists only `docker-compose.yml`:
+   Komodo passes those paths to `docker stack deploy -f ...`, so every entry
+   must be a compose file. `config.yaml` is fetched by the normal repo clone
+   and read through the compose `configs:` entry (`./config.yaml`).
 
 3. **Caddyfile change**: the static `hermes.callmetak.com` block was removed
    from `gateway/Caddyfile`; the site is generated from the `caddy.*` labels on

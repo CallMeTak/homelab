@@ -1,1 +1,158 @@
-PLACEHOLDER
+# Komodo Resource Sync: every Swarm Stack in apps/.
+#
+# Create a Resource Sync in Komodo pointing at this file on branch feat/komodo
+# (repo CallMeTak/homelab, path komodo/stacks.toml). Sync creates/updates the
+# Stack resources. `deploy = false` means it will NOT deploy them; deploy each
+# Stack from the UI once the old Portainer stack on that appdata is stopped.
+# Flip an entry to deploy = true once you want sync to deploy/redeploy it.
+#
+# Secrets stay out of Git: values wrapped in [[NAME]] are Komodo Variables.
+# Create them under Settings -> Variables and tick "secret" for the ones below.
+# Shared config lives inline (branch/repo/swarm/paths).
+#
+# Required Komodo Variables (mark all as secret):
+#   ZIPLINE_POSTGRESQL_PASSWORD
+#   ZIPLINE_CORE_SECRET
+#   IMMICH_DB_USERNAME
+#   IMMICH_DB_PASSWORD
+#   AIOSTREAMS_SECRET_KEY
+#   AIOSTREAMS_AUTH
+#   AIOSTREAMS_ADDON_PASSWORD
+#   AIOSTREAMS_EWEKA_USERNAME
+#   AIOSTREAMS_EWEKA_PASSWORD
+#  AIOSTREAMS_EASYNEWS_USERNAME
+#  AIOSTREAMS_EASYNEWS_PASSWORD
+#   AIOSTREAMS_TMDB_API_KEY
+#   AIOSTREAMS_TMDB_ACCESS_TOKEN
+#   AIOSTREAMS_TVDB_API_KEY
+#   N8N_RUNNERS_AUTH_TOKEN
+#   HERMES_FIRECRAWL_API_KEY
+#   HERMES_API_SERVER_KEY
+#   HERMES_WEBAPP_PASSWORD
+#   HERMES_WEBAPP_AUTH_SECRET
+#   HERMES_POSTGRES_PASSWORD
+#   HERMES_SEARXNG_SECRET
+#   HOMEPAGE_AUTH_SECRET
+#   HOMEPAGE_AUTH_PASSWORD
+
+[[stack]]
+name = "zipline"
+description = "Zipline upload/share service (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/zipline"
+file_paths = ["docker-compose.yml"]
+environment = """
+POSTGRESQL_USER = zipline
+POSTGRESQL_DB = zipline
+POSTGRESQL_PASSWORD = [[ZIPLINE_POSTGRESQL_PASSWORD]]
+CORE_SECRET = [[ZIPLINE_CORE_SECRET]]
+# Add any extra old stack.env pass-throughs here once identified, e.g.
+# CORE_DEFAULT_DOMAIN = zipline.callmetak.com
+"""
+
+[[stack]]
+name = "immich"
+description = "Immich photo library (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/immich"
+file_paths = ["docker-compose.yml"]
+environment = """
+IMMICH_VERSION = release
+TZ = America/New_York
+DB_USERNAME = [[IMMICH_DB_USERNAME]]
+DB_DATABASE_NAME = immich
+DB_PASSWORD = [[IMMICH_DB_PASSWORD]]
+UPLOAD_LOCATION = /mnt/user/Photos/immich
+DB_DATA_LOCATION = /mnt/user/appdata/immich-database
+"""
+
+[[stack]]
+name = "aiostreams"
+description = "AIOStreams streaming aggregator (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/aiostreams"
+file_paths = ["docker-compose.yml"]
+environment = """
+SECRET_KEY = [[AIOSTREAMS_SECRET_KEY]]
+AIOSTREAMS_AUTH = [[AIOSTREAMS_AUTH]]
+ADDON_PASSWORD = [[AIOSTREAMS_ADDON_PASSWORD]]
+EWEKA_USERNAME = [[AIOSTREAMS_EWEKA_USERNAME]]
+EWEKA_PASSWORD = [[AIOSTREAMS_EWEKA_PASSWORD]]
+EASYNEWS_USERNAME = [[AIOSTREAMS_EASYNEWS_USERNAME]]
+EASYNEWS_PASSWORD = [[AIOSTREAMS_EASYNEWS_PASSWORD]]
+TMDB_API_KEY = [[AIOSTREAMS_TMDB_API_KEY]]
+TMDB_ACCESS_TOKEN = [[AIOSTREAMS_TMDB_ACCESS_TOKEN]]
+TVDB_API_KEY = [[AIOSTREAMS_TVDB_API_KEY]]
+"""
+
+[[stack]]
+name = "n8n"
+description = "n8n workflows + external task runners (Swarm, unRAID)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/n8n"
+file_paths = ["docker-compose.yml"]
+environment = """
+N8N_RUNNERS_AUTH_TOKEN = [[N8N_RUNNERS_AUTH_TOKEN]]
+"""
+
+[[stack]]
+name = "hermes"
+description = "Hermes agent + SearXNG/Firecrawl sidecars (Swarm, VPS)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/hermes"
+file_paths = ["docker-compose.yml"]
+environment = """
+TZ = America/New_York
+HERMES_WEBAPP_USERNAME = tak
+HERMES_WEBAPP_PASSWORD = [[HERMES_WEBAPP_PASSWORD]]
+HERMES_WEBAPP_AUTH_SECRET = [[HERMES_WEBAPP_AUTH_SECRET]]
+HERMES_FIRECRAWL_API_KEY = [[HERMES_FIRECRAWL_API_KEY]]
+HERMES_API_SERVER_KEY = [[HERMES_API_SERVER_KEY]]
+HERMES_POSTGRES_PASSWORD = [[HERMES_POSTGRES_PASSWORD]]
+HERMES_SEARXNG_SECRET = [[HERMES_SEARXNG_SECRET]]
+"""
+
+[[stack]]
+name = "homepage"
+description = "Homepage dashboard (Swarm, VPS)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/homepage"
+file_paths = ["docker-compose.yml"]
+environment = """
+TZ = America/New_York
+HOMEPAGE_ALLOWED_HOSTS = home.callmetak.com
+HOMEPAGE_EXTERNAL_URL = https://home.callmetak.com
+HOMEPAGE_AUTH_ENABLED = true
+HOMEPAGE_AUTH_SECRET = [[HOMEPAGE_AUTH_SECRET]]
+HOMEPAGE_AUTH_PASSWORD = [[HOMEPAGE_AUTH_PASSWORD]]
+"""

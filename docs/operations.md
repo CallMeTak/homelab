@@ -110,7 +110,7 @@ There are two separate MCP bridges, each with its own bearer token and its own K
 | `komodo-mcp` | `http://komodo-mcp:3000/mcp` (Rakazo internal `agent_mcp`) | `gateway/komodo-mcp.env` | Read-only service user | `komodo-mcp-read-only` → Chief and Homelab Steward (12 read-only tools each) |
 | `komodo-mcp-ops` | `http://komodo-mcp-ops:3000/mcp` (Rakazo internal `agent_mcp`) | `gateway/komodo-mcp-ops.env` | Separate non-admin service user with Read + Execute on allowed app Stacks only | `komodo-mcp-ops` → Stack Builder only (`deploy_stack`, `get_stack`, `list_stacks`, `get_update`, `wait_for_update`); deploy requires Ask approval |
 
-Both endpoints are defined in `gateway/docker-compose.komodo.yml` and use `http://<service>:3000/mcp` over the private `agent_mcp` Docker network with a bearer token. Caddy has no route to them. Rakazo's `api` and `worker` join `agent_mcp` and need `MCP_ALLOW_PRIVATE_ENDPOINT=true` in `/home/ubuntu/rakazo/.env`; see `infra/rakazo/README.md`.
+Both endpoints are defined in `gateway/docker-compose.komodo.yml` and use `http://<service>:3000/mcp` over the private `agent_mcp` Docker network with a bearer token. Caddy has no route to them. Rakazo's `api` and `worker` join `agent_mcp` and need `MCP_ALLOW_PRIVATE_ENDPOINT=true` in `/root/homelab/infra/rakazo/.env`; see `infra/rakazo/README.md`.
 
 Setup checklist:
 

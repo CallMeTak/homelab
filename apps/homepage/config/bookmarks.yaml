@@ -1,0 +1,8 @@
+---
+# Homepage bookmarks. Repo-managed; bump bookmarks_v1 -> v2 in
+# docker-compose.yml when this file changes.
+- Homelab:
+    - GitHub repo:
+        - abbr: GH
+          href: https://github.com/CallMeTak/homelab
+          description: Stacks + komodo/stacks.toml (feat/komodo)

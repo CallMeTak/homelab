@@ -1,0 +1,58 @@
+# Homepage dashboard (Swarm, pinned to the Oracle VPS).
+# Public entry: home.callmetak.com -> homepage:3000 via caddy.* labels. The app
+# has its own password sign-in gate (HOMEPAGE_AUTH_*); no Caddy basic auth.
+# Config is repo-managed: apps/homepage/config/*.yaml are mounted read-only as
+# Swarm configs. Swarm configs are immutable — bump the key (settings_v1 ->
+# settings_v2) in both the service and the top-level `configs:` block when a
+# file changes, then redeploy.
+services:
+  homepage:
+    image: ghcr.io/gethomepage/homepage:v2.10.0@sha256:4bc3722255a9265326a963ec0897fd4281a3431f7506e0b4f72dd51187f2242f
+    environment:
+      TZ: ${TZ:-America/New_York}
+      HOMEPAGE_ALLOWED_HOSTS: ${HOMEPAGE_ALLOWED_HOSTS:?set in Komodo stack env}
+      HOMEPAGE_EXTERNAL_URL: ${HOMEPAGE_EXTERNAL_URL:?set in Komodo stack env}
+      HOMEPAGE_AUTH_ENABLED: ${HOMEPAGE_AUTH_ENABLED:-true}
+      HOMEPAGE_AUTH_SECRET: ${HOMEPAGE_AUTH_SECRET:?set in Komodo stack env}
+      HOMEPAGE_AUTH_PASSWORD: ${HOMEPAGE_AUTH_PASSWORD:?set in Komodo stack env}
+    configs:
+      - source: settings_v1
+        target: /app/config/settings.yaml
+      - source: services_v1
+        target: /app/config/services.yaml
+      - source: widgets_v1
+        target: /app/config/widgets.yaml
+      - source: bookmarks_v1
+        target: /app/config/bookmarks.yaml
+    networks:
+      - overlay_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.vps == true
+      restart_policy:
+        condition: any
+        delay: 5s
+      labels:
+        - caddy=home.callmetak.com
+        - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
+        - caddy.reverse_proxy={{upstreams 3000}}
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+configs:
+  settings_v1:
+    file: ./config/settings.yaml
+  services_v1:
+    file: ./config/services.yaml
+  widgets_v1:
+    file: ./config/widgets.yaml
+  bookmarks_v1:
+    file: ./config/bookmarks.yaml
+
+networks:
+  overlay_network:
+    external: true

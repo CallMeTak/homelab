@@ -1,0 +1,11 @@
+---
+# Homepage info widgets (top bar). Repo-managed; bump widgets_v1 -> v2 in
+# docker-compose.yml when this file changes.
+- datetime:
+    text_size: xl
+    format:
+      timeStyle: short
+      dateStyle: medium
+- search:
+    provider: duckduckgo
+    target: _blank

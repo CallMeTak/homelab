@@ -34,6 +34,8 @@
 #   HERMES_WEBAPP_AUTH_SECRET
 #   HERMES_POSTGRES_PASSWORD
 #   HERMES_SEARXNG_SECRET
+#   HOMEPAGE_AUTH_SECRET
+#   HOMEPAGE_AUTH_PASSWORD
 
 [[stack]]
 name = "zipline"
@@ -188,4 +190,24 @@ HERMES_FIRECRAWL_API_KEY = [[HERMES_FIRECRAWL_API_KEY]]
 HERMES_API_SERVER_KEY = [[HERMES_API_SERVER_KEY]]
 HERMES_POSTGRES_PASSWORD = [[HERMES_POSTGRES_PASSWORD]]
 HERMES_SEARXNG_SECRET = [[HERMES_SEARXNG_SECRET]]
+"""
+
+[[stack]]
+name = "homepage"
+description = "Homepage dashboard (Swarm, VPS)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/homepage"
+file_paths = ["docker-compose.yml"]
+environment = """
+TZ = America/New_York
+HOMEPAGE_ALLOWED_HOSTS = home.callmetak.com
+HOMEPAGE_EXTERNAL_URL = https://home.callmetak.com
+HOMEPAGE_AUTH_ENABLED = true
+HOMEPAGE_AUTH_SECRET = [[HOMEPAGE_AUTH_SECRET]]
+HOMEPAGE_AUTH_PASSWORD = [[HOMEPAGE_AUTH_PASSWORD]]
 """

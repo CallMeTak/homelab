@@ -1,0 +1,19 @@
+---
+# Homepage settings. Repo-managed; edit here, bump settings_v1 -> settings_v2
+# in docker-compose.yml (Swarm configs are immutable), then redeploy.
+title: Tak's Homelab
+description: home.callmetak.com
+theme: dark
+color: slate
+headerStyle: clean
+hideVersion: true
+layout:
+  Media:
+    style: row
+    columns: 4
+  Requests & Downloads:
+    style: row
+    columns: 3
+  Tools:
+    style: row
+    columns: 3

@@ -41,7 +41,7 @@ services:
         failure_action: rollback
 
   task-runners:
-    image: n8nio/runners:1.111.0
+    image: n8nio/runners:1.111.0@sha256:81427f65ffb6494e665cf02b3f90ef3ededbdf62d58ed3287983cd9d2e223597
     environment:
       N8N_RUNNERS_TASK_BROKER_URI: "http://n8n:5679"
       N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?set in Komodo stack env}

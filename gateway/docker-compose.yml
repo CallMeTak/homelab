@@ -27,7 +27,7 @@ services:
     # Prebuilt Caddy with caddy-docker-proxy + cloudflare DNS (and other plugins):
     # https://github.com/homeall/caddy-reverse-proxy-cloudflare
     # Pinned to a dated tag; bump deliberately (tags are published weekly).
-    image: homeall/caddy-reverse-proxy-cloudflare:2026.12.16
+    image: homeall/caddy-reverse-proxy-cloudflare:2026.12.16@sha256:dffd0ea24cf112fdc1e1035f7c62df8e452f90a943821509073d9d7be60e0e8c
     restart: unless-stopped
     ports:
       - "80:80"
@@ -101,7 +101,7 @@ services:
     networks: [backend]
 
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${AUTHENTIK_DB_NAME:-authentik}
@@ -112,7 +112,7 @@ services:
     networks: [backend]
 
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
     networks: [backend]
 

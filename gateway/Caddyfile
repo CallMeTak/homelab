@@ -82,16 +82,6 @@ cdn.callmetak.com {
 	reverse_proxy xbackbone:80
 }
 
-hermes.callmetak.com {
-	import cloudflare_dns
-	handle /v1/* {
-		reverse_proxy hermes-agent:8642
-	}
-	handle {
-		reverse_proxy hermes-agent:9119
-	}
-}
-
 karakeep.callmetak.com {
 	import cloudflare_dns
 	reverse_proxy karakeep:3000

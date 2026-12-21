@@ -155,3 +155,18 @@ HOMEPAGE_AUTH_ENABLED = true
 HOMEPAGE_AUTH_SECRET = [[HOMEPAGE_AUTH_SECRET]]
 HOMEPAGE_AUTH_PASSWORD = [[HOMEPAGE_AUTH_PASSWORD]]
 """
+
+[[stack]]
+name = "jazzy"
+description = "Jazzy Y2K greeting page (Swarm, VPS)"
+tags = ["homelab", "swarm"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/jazzy"
+file_paths = ["docker-compose.yml"]
+environment = """
+TZ = America/New_York
+"""

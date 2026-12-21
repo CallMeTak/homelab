@@ -1,0 +1,46 @@
+# Jazzy's Y2K greeting page (Swarm, stateless, pinned to the VPS).
+# Public entry: jazzy.callmetak.com -> jazzy:80 via caddy.* labels.
+# The page is one self-contained HTML file mounted read-only as a Swarm config.
+# Swarm configs are immutable: bump site_v1 -> site_v2 in both the service
+# `configs:` list and the top-level `configs:` block after editing index.html,
+# then run Komodo Resource Sync and redeploy the stack.
+services:
+  jazzy:
+    image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    environment:
+      TZ: ${TZ:-America/New_York}
+    configs:
+      - source: site_v1
+        target: /usr/share/nginx/html/index.html
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    networks:
+      - overlay_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.vps == true
+      restart_policy:
+        condition: any
+        delay: 5s
+      labels:
+        - caddy=jazzy.callmetak.com
+        - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
+        - caddy.reverse_proxy={{upstreams 80}}
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+configs:
+  site_v1:
+    file: ./site/index.html
+
+networks:
+  overlay_network:
+    external: true

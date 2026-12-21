@@ -26,15 +26,22 @@ Policy (adopted 2026-12-21):
   and `github-actions` on `feat/komodo` weekly (minor/patch grouped; majors
   separate). It only sees images Dependabot can parse.
 
-Pinned to manifest digests on 2026-12-21: Caddy, socket-proxy, Zipline,
-Postgres (Zipline + gateway), Redis 7 (gateway), n8n runners, Hermes/Homepage
-images, Immich database/redis, etc.
+Pinned to manifest digests on 2026-12-21 from the live service list: gateway
+Caddy/socket-proxy/Postgres/Redis, Zipline/Postgres, AIOStreams
+`v2.39.2`, Immich server/ML `v4.0.1` + database/redis, n8n `2.50.17` +
+runners `1.111.0` + Redis `8.12.2`, Hermes/Firecrawl/SearXNG/RabbitMQ/Redis,
+Homepage `v2.10.0`, and the retired FireShare/Jellyfin/SABnzbd/Seerr stacks
+(pinned to their final tags so scans stay reproducible).
 
-Still unpinned (needs a version decision from the running service, not a blind
-bump): AIOStreams, FireShare, Immich server/ML (`IMMICH_VERSION=release`),
-Jellyfin, n8n, n8n Redis, SABnzbd, Jellyseerr, and the Authentik variable tag
-(`AUTHENTIK_VERSION` defaults to 2026.11.1; digest can be added once the
-variable is removed or pinned).
+All images in the scanned compose set (`apps/*/docker-compose.yml` and
+`gateway/docker-compose.yml`) now use explicit tags plus manifest digests
+(Authentik was moved off the overridable `AUTHENTIK_VERSION` variable to
+`2026.11.1`).
+
+Remaining gaps: `gateway/docker-compose.komodo.yml` is not used by the current
+UI-managed Komodo setup and is outside the scan workflow. `n8n` is pinned to
+`2.50.17` while its separate task-runners service remains pinned at `1.111.0`;
+align the runners deliberately after checking n8n runner compatibility.
 
 ## SBOM + image vulnerability scanning
 

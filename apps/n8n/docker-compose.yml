@@ -3,7 +3,7 @@
 # The old rclone volume definitions were unused by any service and are dropped.
 services:
   n8n:
-    image: docker.n8n.io/n8nio/n8n
+    image: docker.n8n.io/n8nio/n8n:2.50.17@sha256:8848c925e55a12bbaef741ed0b78d05d3423da9738a5202a7e9e971142f997eb
     environment:
       N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
       N8N_HOST: "n8n.callmetak.com"
@@ -53,7 +53,7 @@ services:
         condition: any
 
   redis:
-    image: redis
+    image: redis:8.12.2@sha256:f0f308ce3b9a22a57e11df9e8d7fdfc48daf4351c3ca3d2c017a2fb0e9df071a
     networks:
       - n8n
     deploy:

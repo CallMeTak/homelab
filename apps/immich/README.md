@@ -46,8 +46,8 @@ Database / VectorChord (Immich 3.0+):
   data.
 - `stop-first` on `database` keeps a redeploy from running two postgres
   containers on the same data dir.
-- `IMMICH_VERSION = release` currently resolves to Immich v4. Follow-ups from
-  the v4 migration guide, both optional: upgrade Postgres 14 -> 19 later with
+- Immich server and machine-learning are pinned to `v4.0.1` (manifest digest).
+  Follow-ups from the v4 migration guide, both optional: upgrade Postgres 14 -> 19 later with
   the `ghcr.io/immich-app/postgres:19-vectorchord1.5.0-upgrade` image (after
   the VectorChord migration above is done), and mount a `/cache` volume in
   `immich-server` (ephemeral data; a named volume stays on unRAID via the

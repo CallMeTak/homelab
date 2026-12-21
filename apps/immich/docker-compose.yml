@@ -4,7 +4,7 @@
 # No published ports: Caddy reaches immich-server:2283 on overlay_network.
 services:
   immich-server:
-    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION:-release}
+    image: ghcr.io/immich-app/immich-server:v4.0.1@sha256:f77527b0defb6cb2a031913d654664096258383d80888cae77c15661b9593907
     environment:
       TZ: ${TZ:-America/New_York}
       DB_HOSTNAME: database
@@ -38,7 +38,7 @@ services:
         failure_action: rollback
 
   immich-machine-learning:
-    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION:-release}
+    image: ghcr.io/immich-app/immich-machine-learning:v4.0.1@sha256:0d8d2f2fcb6da353f4b1ed033300f96748b4a22153bea0d7c47f95053637ccc5
     environment:
       TZ: ${TZ:-America/New_York}
     volumes:

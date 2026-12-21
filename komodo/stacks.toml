@@ -67,7 +67,6 @@ branch = "feat/komodo"
 run_directory = "apps/immich"
 file_paths = ["docker-compose.yml"]
 environment = """
-IMMICH_VERSION = release
 TZ = America/New_York
 DB_USERNAME = [[IMMICH_DB_USERNAME]]
 DB_DATABASE_NAME = immich

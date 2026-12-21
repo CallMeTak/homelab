@@ -1,7 +1,7 @@
 # Swarm stack. Public hostname -> gateway Caddy -> fireshare:80 on overlay_network.
 services:
   fireshare:
-    image: shaneisrael/fireshare
+    image: shaneisrael/fireshare:1.10.2@sha256:4b6d82316e8aa562acc8bd57de2b453f3bc482564d6426bc1b71da8962c896cd
     environment:
       TZ: America/New_York
       ADMIN_USERNAME: admin

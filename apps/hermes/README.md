@@ -22,51 +22,37 @@ Images (pinned; all multi-arch amd64/arm64):
 
 | Variable | Used by | Notes |
 |---|---|---|
-| `HERMES_OIDC_CLIENT_ID` | hermes-agent | Authentik provider `hermes-web-ui` |
-| `HERMES_OIDC_CLIENT_SECRET` | hermes-agent | Authentik provider secret |
 | `HERMES_FIRECRAWL_API_KEY` | hermes-agent | passed to Firecrawl requests |
 | `HERMES_API_SERVER_KEY` | hermes-agent | bearer key for internal gateway API (`8642`) |
-| `HERMES_POSTGRES_PASSWORD` | firecrawl, nuq-postgres | new value; was `pg_pass` in the old file |
+| `HERMES_POSTGRES_PASSWORD` | firecrawl, nuq-postgres | random password |
 | `HERMES_SEARXNG_SECRET` | searxng | random string, e.g. `openssl rand -hex 32` |
+| `HERMES_WEBAPP_PASSWORD` | hermes-agent | temporary Webapp sign-in password (`dashboard.basic_auth.password`) |
+| `HERMES_WEBAPP_AUTH_SECRET` | hermes-agent | session-token signing key, 32+ random bytes (`dashboard.basic_auth.secret`) |
 
-The old compose file in chat contained live OIDC/API keys; rotate them in
-Authentik / generate fresh values when creating these variables.
+`HERMES_WEBAPP_USERNAME` (stack env literal, default `tak`) is not a secret.
+
+The old compose file in chat contained live keys; none were reused — every
+secret above was generated fresh with the Komodo Secret Writer.
+
+Webapp sign-in is a **temporary username/password gate** (`basic` provider,
+`HERMES_DASHBOARD_BASIC_AUTH_*`) so the built-in Webapp can start on `0.0.0.0`
+without waiting for Authentik. The Hermes docs discourage `basic` on a public
+host; switch to Authentik OIDC when ready (replace the three
+`HERMES_DASHBOARD_BASIC_AUTH_*` env vars with `HERMES_DASHBOARD_AUTH_PROVIDER=oidc`,
+`HERMES_DASHBOARD_OIDC_ISSUER`, `HERMES_DASHBOARD_OIDC_CLIENT_ID`,
+`HERMES_DASHBOARD_OIDC_CLIENT_SECRET` and a provider callback
+`https://hermes.callmetak.com/auth/callback`).
 
 ## Before first deploy
 
-1. **VPS node label** (one-time, run on a Swarm manager):
+1. **VPS node label** (already added by Tak): every service pins to
+   `node.labels.vps == true`; unRAID/RPi/laptop are not eligible. On a Swarm
+   manager: `docker node update --label-add vps=true <vps-node>`.
 
-   ```sh
-   docker node update --label-add vps=true <vps-node>
-   ```
-
-   Every service pins to `node.labels.vps == true`; unRAID/RPi/laptop are not
-   eligible.
-
-2. **Migrate Hermes state into the new named volumes.** Old state lived at
-   `/mnt/user/appdata/hermes-agent/data` and `.../vaults` on unRAID. Swarm named
-   volumes are node-local, so copy the old contents to the VPS after the first
-   compose create (volumes are created on the VPS because of the placement
-   constraint):
-
-   ```sh
-   # on unRAID: tar the old dirs to a location the VPS can pull (tailnet)
-   tar -C /mnt/user/appdata/hermes-agent -czf hermes-data.tgz data
-   tar -C /mnt/user/appdata/hermes-agent -czf hermes-vaults.tgz vaults
-   # on the VPS, after the stack exists once (or docker volume create)
-   docker run --rm -i -v hermes_hermes-data:/target alpine tar -C /target -xzf - < hermes-data.tgz
-   docker run --rm -i -v hermes_hermes-vaults:/target alpine tar -C /target -xzf - < hermes-vaults.tgz
-   ```
-
-   Check the actual volume names with `docker volume ls | grep hermes` (Swarm
-   stack volumes are prefixed with the stack name, e.g. `hermes_hermes-data`).
-   Do not start the stack against an empty data volume if you need the old
-   config/keys/sessions — `/opt/data` holds `.env`, `config.yaml`, `sessions/`,
-   `memories/`, `skills/`.
-
-3. **Enable the built-in Webapp in `/opt/data/config.yaml`** (on the
-   `hermes_hermes-data` volume). The gateway only serves the Webapp when the
-   config says so, and Caddy reaches it from another container:
+2. **Webapp config from the repo** (`apps/hermes/config.yaml`, mounted
+   read-only at `/etc/hermes/config.yaml` via compose `configs:`). Hermes merges
+   this managed overlay over `/opt/data/config.yaml`, so nothing has to be
+   written into the volume by hand. It sets:
 
    ```yaml
    webapp:
@@ -76,21 +62,25 @@ Authentik / generate fresh values when creating these variables.
      public_url: "https://hermes.callmetak.com"
    dashboard:
      trusted_proxies:
-       - "172.18.0.0/16"   # overlay_network subnet — verify on the VPS:
-                           # docker network inspect overlay_network --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'
+       - "<overlay_network subnet>"
    ```
 
-   Auth is unchanged for now (`HERMES_DASHBOARD_AUTH_PROVIDER=oidc` plus the
-   existing Authentik issuer/client env vars). Because `public_url` is HTTPS,
-   the Authentik provider for `hermes-web-ui` must allow the callback
-   `https://hermes.callmetak.com/auth/callback` (the built-in Webapp's path;
-   adjust when you are ready to touch auth).
+   `trusted_proxies` must be the `overlay_network` subnet (Caddy's proxy
+   connections come from there); find it on the VPS with
+   `docker network inspect overlay_network --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}'`.
 
-4. **Caddyfile change**: the static `hermes.callmetak.com` block was removed
-   from `gateway/Caddyfile`; the site is now generated from the `caddy.*` labels
-   on `hermes-agent`. A leftover static block for the same host conflicts with
-   the label site, so deploy the stack and reload the gateway Caddy around the
-   same time.
+   Swarm configs are immutable: if `config.yaml` content changes later, bump
+   the config name in `docker-compose.yml` (e.g. `hermes_config_v2`), otherwise
+   `docker stack deploy` fails with "already exists".
+
+3. **Caddyfile change**: the static `hermes.callmetak.com` block was removed
+   from `gateway/Caddyfile`; the site is generated from the `caddy.*` labels on
+   `hermes-agent`. Deploy the stack and reload the gateway Caddy around the
+   same time so the label site takes over.
+
+No migration of the old unRAID instance: the stack starts with fresh named
+volumes. On first start open `https://hermes.callmetak.com` and sign in with
+the `HERMES_WEBAPP_USERNAME` / `HERMES_WEBAPP_PASSWORD` pair.
 
 ## Design notes / changes from the old unRAID compose
 
@@ -99,8 +89,10 @@ Authentik / generate fresh values when creating these variables.
   private stack network `hermes`; only `hermes-agent` joins `overlay_network`.
 - `hermes-webui` (ghcr.io/nesquena/hermes-webui) dropped; Hermes v1.0.8 ships
   the built-in gateway Webapp on `9120` and the legacy dashboard on `9119` is
-  deprecated. The old `hermes-agent-src` shared volume is no longer needed
-  (`/opt/hermes` is an immutable install tree in the published image).
+  deprecated and not enabled (`HERMES_DASHBOARD*` env removed). Webapp sign-in
+  is the temporary `basic` username/password provider. The old
+  `hermes-agent-src` shared volume is no longer needed (`/opt/hermes` is an
+  immutable install tree in the published image).
 - API server (`8642`) stays enabled inside the stack for local clients, but is
   no longer routed publicly (the old `/v1/*` handle is gone).
 - SearXNG runs from its built-in defaults (`SEARXNG_SECRET` via env; JSON output
@@ -118,14 +110,11 @@ Authentik / generate fresh values when creating these variables.
 
 ## Deploy steps
 
-1. Create the six Komodo Variables above.
+1. All six Komodo Variables above were created with the Secret Writer
+   (`HERMES_WEBAPP_PASSWORD`, `HERMES_WEBAPP_AUTH_SECRET`,
+   `HERMES_FIRECRAWL_API_KEY`, `HERMES_API_SERVER_KEY`,
+   `HERMES_POSTGRES_PASSWORD`, `HERMES_SEARXNG_SECRET`).
 2. Run **Resource Sync** in Komodo against `komodo/stacks.toml`.
-3. First deploy: pull the stack, let volumes be created, then restore the old
-   data into `hermes_hermes-data` / `hermes_hermes-vaults` (step 2 above) and
-   add the `webapp:` block to `config.yaml` (step 3) before starting the
-   gateway against real data — or restore first, then deploy.
-4. Deploy stack `hermes`, watch `hermes-agent` logs for the gateway on 8642 and
-   Webapp on 9120, then confirm `https://hermes.callmetak.com` serves the
-   Webapp and Authentik sign-in completes.
-5. After the stack is verified, stop the old unRAID Hermes Compose Manager
-   project (keep its appdata as backup for a while).
+3. Deploy stack `hermes`; watch `hermes-agent` logs for the gateway on 8642 and
+   the Webapp on 9120, then confirm `https://hermes.callmetak.com` serves the
+   Webapp and the username/password sign-in completes.

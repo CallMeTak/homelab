@@ -107,10 +107,10 @@ There are two separate MCP bridges, each with its own bearer token and its own K
 
 | Bridge | Endpoint | File | Komodo permission | Rakazo server name → who has it (verified 2026-12-20) |
 | --- | --- | --- | --- | --- |
-| `komodo-mcp` | `https://komodo-mcp.callmetak.com/mcp` | `gateway/komodo-mcp.env` | Read-only service user | `komodo-mcp-read-only` → Chief and Homelab Steward (12 read-only tools each) |
-| `komodo-mcp-ops` | `https://komodo-mcp-ops.callmetak.com/mcp` | `gateway/komodo-mcp-ops.env` | Separate non-admin service user with Read + Execute on allowed app Stacks only | `komodo-mcp-ops` → Stack Builder only (`deploy_stack`, `get_stack`, `list_stacks`, `get_update`, `wait_for_update`); deploy requires Ask approval |
+| `komodo-mcp` | `http://komodo-mcp:3000/mcp` (Rakazo internal `agent_mcp`) | `gateway/komodo-mcp.env` | Read-only service user | `komodo-mcp-read-only` → Chief and Homelab Steward (12 read-only tools each) |
+| `komodo-mcp-ops` | `http://komodo-mcp-ops:3000/mcp` (Rakazo internal `agent_mcp`) | `gateway/komodo-mcp-ops.env` | Separate non-admin service user with Read + Execute on allowed app Stacks only | `komodo-mcp-ops` → Stack Builder only (`deploy_stack`, `get_stack`, `list_stacks`, `get_update`, `wait_for_update`); deploy requires Ask approval |
 
-Both endpoints are defined in `gateway/docker-compose.komodo.yml` and use `https://<endpoint>.callmetak.com/mcp` with a bearer token.
+Both endpoints are defined in `gateway/docker-compose.komodo.yml` and use `http://<service>:3000/mcp` over the private `agent_mcp` Docker network with a bearer token. Caddy has no route to them. Rakazo's `api` and `worker` join `agent_mcp` and need `MCP_ALLOW_PRIVATE_ENDPOINT=true` in `/home/ubuntu/rakazo/.env`; see `infra/rakazo/README.md`.
 
 Setup checklist:
 
@@ -122,14 +122,14 @@ Setup checklist:
      --env-file gateway/core.env --env-file gateway/periphery.env up -d
    ```
 4. Confirm `komodo-mcp-ops` advertises only `deploy_stack,get_stack,list_stacks,get_update,wait_for_update` and that `ALLOW_CONFIGURATION_EDIT`, `ALLOW_PRUNE`, and `ALLOW_TERMINAL` remain `false`.
-5. In Rakazo, add the ops MCP server URL (`https://komodo-mcp-ops.callmetak.com/mcp`) with the bearer token. Limit the connection to Stack Builder only. Set tool permissions: `deploy_stack` = Ask; read-only status tools = Default/Allow; block everything else. Connect the read-only endpoint only to Steward/Chief if desired.
+5. In Rakazo, add the ops MCP server URL (`http://komodo-mcp-ops:3000/mcp`) with the bearer token. Limit the connection to Stack Builder only. Set tool permissions: `deploy_stack` = Ask; read-only status tools = Default/Allow; block everything else. Connect the read-only endpoint only to Steward/Chief if desired.
 6. Set the operations space Approvals to Ask/Customize. In organization policies, turn off Allow Never ask mode but keep Allow permanent approvals on, so saved Allow rules for read-only MCP status tools work without a card while risky tools stay on Ask/Block; never choose Always allow on a deploy card. Do not put deploy-capable bots on webhook/email/routine triggers.
 
 ## Current rollout status (2026-12-20)
 
 Verified:
 - **Homelab Ops** space contains Chief, Stack Builder, and Homelab Steward.
-- Both Komodo MCP bridges (`komodo-mcp` read-only and `komodo-mcp-ops`) are live on the VPS and connected in Rakazo to the Homelab Ops space; connection tests passed.
+- Both Komodo MCP bridges (`komodo-mcp` read-only and `komodo-mcp-ops`) are live on the VPS and connected in Rakazo to the Homelab Ops space (verified on the previous public endpoints on 2026-12-20). The private-network cutover to `http://komodo-mcp:3000/mcp` / `http://komodo-mcp-ops:3000/mcp` still needs a final connection-test check.
 - **Registry audit (2026-12-20):** Chief and Homelab Steward each see only the 12 `komodo-mcp-read-only` tools — no ops server, no deploy/mutation tool. Stack Builder sees `komodo-mcp-ops` (`deploy_stack`, `get_stack`, `list_stacks`, `get_update`, `wait_for_update`) plus the same 12 read-only tools. `deploy_stack` is the only mutation-capable tool in any bot's registry.
 - Both Stack Builder and Homelab Steward also see the connected GitHub tools (47, including write tools) because Rakazo's GitHub integration is scoped per space, not per bot. Tak decided on 2026-12-20 to leave this as-is; for Steward that boundary is prompt-only.
 

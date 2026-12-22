@@ -11,10 +11,14 @@ from urllib.parse import urlparse
 DEFAULT_STUDIO_BASE_URL = "https://studio.pixieset.com/api/v1"
 DEFAULT_GALLERY_BASE_URL = "https://galleries.pixieset.com/api/v1"
 DEFAULT_ALLOWED_REDIRECT_URIS = (
+    "https://oauth-redirect.googleusercontent.com/*",
+    "https://oauth-redirect-sandbox.googleusercontent.com/*",
+    "https://oauth-redirect-test.googleusercontent.com/*",
     "https://vertexaisearch.cloud.google.com/oauth-redirect",
     "https://gemini.google.com/*",
     "https://business.gemini.google/*",
     "https://accounts.google.com/*",
+    "https://antigravity.google/oauth-callback",
     "http://localhost:*",
     "http://127.0.0.1:*",
 )

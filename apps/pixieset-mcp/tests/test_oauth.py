@@ -63,10 +63,12 @@ def _pkce_pair() -> tuple[str, str]:
 
 def test_redirect_uri_allowlist():
     allowed = (
+        "https://oauth-redirect.googleusercontent.com/*",
         "https://vertexaisearch.cloud.google.com/oauth-redirect",
         "https://gemini.google.com/*",
         "http://localhost:*",
     )
+    assert is_redirect_uri_allowed("https://oauth-redirect.googleusercontent.com/r/abc123", allowed)
     assert is_redirect_uri_allowed("https://vertexaisearch.cloud.google.com/oauth-redirect", allowed)
     assert is_redirect_uri_allowed("https://gemini.google.com/oauth/cb", allowed)
     assert is_redirect_uri_allowed("http://localhost:8765/callback", allowed)

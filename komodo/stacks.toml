@@ -198,6 +198,7 @@ MCP_PUBLIC_URL = https://pixieset-mcp.callmetak.com
 MCP_OAUTH_CLIENT_ID = [[PIXIESET_MCP_OAUTH_CLIENT_ID]]
 MCP_OAUTH_CLIENT_SECRET = [[PIXIESET_MCP_OAUTH_CLIENT_SECRET]]
 MCP_OAUTH_APPROVAL_PASSWORD = [[PIXIESET_MCP_OAUTH_APPROVAL_PASSWORD]]
+MCP_OAUTH_ALLOWED_REDIRECT_URIS = https://oauth-redirect.googleusercontent.com/*,https://oauth-redirect-sandbox.googleusercontent.com/*,https://oauth-redirect-test.googleusercontent.com/*,https://vertexaisearch.cloud.google.com/oauth-redirect,https://gemini.google.com/*,https://business.gemini.google/*,https://antigravity.google/oauth-callback
 PIXIESET_STUDIO_COOKIE = [[PIXIESET_STUDIO_COOKIE]]
 PIXIESET_GALLERY_COOKIE = [[PIXIESET_GALLERY_COOKIE]]
 PIXIESET_CSRF_TOKEN = [[PIXIESET_CSRF_TOKEN]]

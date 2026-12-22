@@ -14,6 +14,14 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
+  - package-ecosystem: "docker"
+    target-branch: "feat/komodo"
+    directory: "/apps/pixieset-mcp"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+
   - package-ecosystem: "github-actions"
     target-branch: "feat/komodo"
     directory: "/"

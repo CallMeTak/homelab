@@ -12,3 +12,9 @@ apps/*/data/
 
 # portainer exports
 portainer-export-*/
+
+# python build / test artifacts
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc

@@ -34,6 +34,12 @@
 #   HERMES_SEARXNG_SECRET
 #   HOMEPAGE_AUTH_SECRET
 #   HOMEPAGE_AUTH_PASSWORD
+#   PIXIESET_MCP_OAUTH_CLIENT_ID
+#   PIXIESET_MCP_OAUTH_CLIENT_SECRET
+#   PIXIESET_MCP_OAUTH_APPROVAL_PASSWORD
+#   PIXIESET_STUDIO_COOKIE
+#   PIXIESET_GALLERY_COOKIE
+#   PIXIESET_CSRF_TOKEN
 
 [[stack]]
 name = "zipline"
@@ -169,4 +175,31 @@ run_directory = "apps/jazzy"
 file_paths = ["docker-compose.yml"]
 environment = """
 TZ = America/New_York
+"""
+
+[[stack]]
+name = "pixieset-mcp"
+description = "Pixieset Studio & Gallery MCP server with OAuth 2.1 (Swarm, VPS)"
+tags = ["homelab", "swarm", "mcp"]
+deploy = false
+[stack.config]
+swarm = "homelab-swarm"
+repo = "CallMeTak/homelab"
+branch = "feat/komodo"
+run_directory = "apps/pixieset-mcp"
+file_paths = ["docker-compose.yml"]
+registry_provider = "ghcr.io"
+registry_account = "CallMeTak"
+extra_args = ["--with-registry-auth"]
+environment = """
+TZ = America/New_York
+PIXIESET_MCP_IMAGE = ghcr.io/callmetak/pixieset-mcp:v0.1.0
+MCP_PUBLIC_URL = https://pixieset-mcp.callmetak.com
+MCP_OAUTH_CLIENT_ID = [[PIXIESET_MCP_OAUTH_CLIENT_ID]]
+MCP_OAUTH_CLIENT_SECRET = [[PIXIESET_MCP_OAUTH_CLIENT_SECRET]]
+MCP_OAUTH_APPROVAL_PASSWORD = [[PIXIESET_MCP_OAUTH_APPROVAL_PASSWORD]]
+PIXIESET_STUDIO_COOKIE = [[PIXIESET_STUDIO_COOKIE]]
+PIXIESET_GALLERY_COOKIE = [[PIXIESET_GALLERY_COOKIE]]
+PIXIESET_CSRF_TOKEN = [[PIXIESET_CSRF_TOKEN]]
+PIXIESET_ALLOW_WRITES = true
 """

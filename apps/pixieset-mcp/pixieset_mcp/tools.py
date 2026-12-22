@@ -1,0 +1,1078 @@
+"""MCP tool registrations for Pixieset Studio and Gallery APIs."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Literal
+
+from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
+
+from pixieset_mcp.client import (
+    PixiesetClient,
+    PixiesetError,
+    validate_currency,
+    validate_date,
+    validate_numeric_id,
+    validate_prefixed_id,
+    validate_safe_id,
+    validate_timezone,
+    validate_year_month,
+)
+
+READ_ONLY_ANNOTATIONS = ToolAnnotations(
+    readOnlyHint=True,
+    destructiveHint=False,
+    idempotentHint=True,
+    openWorldHint=True,
+)
+
+WRITE_ANNOTATIONS = ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=False,
+    idempotentHint=False,
+    openWorldHint=True,
+)
+
+DESTRUCTIVE_ANNOTATIONS = ToolAnnotations(
+    readOnlyHint=False,
+    destructiveHint=True,
+    idempotentHint=False,
+    openWorldHint=True,
+)
+
+TEMPLATE_PREFIXES: dict[str, str] = {
+    "emails": "et_",
+    "contracts": "ct_",
+    "invoices": "itp_",
+    "questionnaires": "qt_",
+    "quotes": "qp_",
+}
+
+
+async def _call(coro: Any) -> dict[str, Any]:
+    """Run a Pixieset client coroutine and normalize errors into structured dicts."""
+    try:
+        result = await coro
+        if isinstance(result, dict):
+            return result
+        return {"data": result}
+    except PixiesetError as exc:
+        return exc.to_dict()
+
+
+def register_tools(mcp: MCPServer, client: PixiesetClient, *, allow_writes: bool) -> None:
+    """Register Pixieset Studio and Gallery MCP tools on the server."""
+
+    # ------------------------------------------------------------------
+    # Authentication & System
+    # ------------------------------------------------------------------
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def verify_pixieset_auth() -> dict[str, Any]:
+        """Verify active Pixieset session authentication for both Studio and Gallery APIs."""
+        studio_ok = False
+        gallery_ok = False
+        studio_error: dict[str, Any] | None = None
+        gallery_error: dict[str, Any] | None = None
+
+        try:
+            await client.request("studio", "GET", "/notifications/all")
+            studio_ok = True
+        except PixiesetError as exc:
+            studio_error = exc.to_dict()
+
+        try:
+            await client.request("gallery", "GET", "/data/bootstrap")
+            gallery_ok = True
+        except PixiesetError as exc:
+            gallery_error = exc.to_dict()
+
+        return {
+            "studio_authenticated": studio_ok,
+            "gallery_authenticated": gallery_ok,
+            "studio_error": studio_error,
+            "gallery_error": gallery_error,
+            "writes_enabled": allow_writes,
+        }
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_studio_notifications() -> dict[str, Any]:
+        """Get all Pixieset Studio notifications (GET /notifications/all)."""
+        return await _call(client.request("studio", "GET", "/notifications/all"))
+
+    # ------------------------------------------------------------------
+    # Studio API: Clients & CRM
+    # ------------------------------------------------------------------
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_clients(
+        page: int = 1,
+        per_page: int = 25,
+        types: str | None = None,
+    ) -> dict[str, Any]:
+        """List Pixieset Studio clients and leads.
+
+        Args:
+            page: 1-indexed page number.
+            per_page: Number of clients per page (1-100).
+            types: Optional comma-separated filter such as 'client', 'lead', or 'client,lead'.
+        """
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                "/clients/",
+                params={"page": page, "per_page": per_page, "types": types},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_client(client_id: str) -> dict[str, Any]:
+        """Get detailed information for a single client by ID (prefix 'cl_')."""
+        try:
+            cid = validate_prefixed_id(client_id, "cl_", "client_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("studio", "GET", f"/clients/{cid}"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def search_clients(
+        query: str,
+        types: Literal["all", "client", "lead"] = "all",
+        page: int = 1,
+        page_size: int = 25,
+    ) -> dict[str, Any]:
+        """Search Pixieset Studio clients and leads by name, email, or keyword."""
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                "/clients/search",
+                params={"q": query, "types": types, "page": page, "pageSize": page_size},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_client_collections(
+        client_id: str,
+        page: int = 1,
+        page_size: int = 25,
+    ) -> dict[str, Any]:
+        """Get gallery collections associated with a specific client (prefix 'cl_')."""
+        try:
+            cid = validate_prefixed_id(client_id, "cl_", "client_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                f"/clients/{cid}/cgCollections/",
+                params={"page": page, "page_size": page_size},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_client_documents(
+        client_id: str,
+        expand: str | None = None,
+        page: int = 1,
+    ) -> dict[str, Any]:
+        """Get all Studio documents (contracts, invoices, questionnaires) for a client."""
+        try:
+            cid = validate_prefixed_id(client_id, "cl_", "client_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                f"/clients/{cid}/documents",
+                params={"expand": expand, "page": page},
+            )
+        )
+
+    # ------------------------------------------------------------------
+    # Studio API: Sessions & Booking
+    # ------------------------------------------------------------------
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_session_types() -> dict[str, Any]:
+        """List all photography session types with pricing, scheduling, and template config."""
+        return await _call(client.request("studio", "GET", "/session_types/"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_session_type(session_type_id: str) -> dict[str, Any]:
+        """Get details for a specific session type (prefix 'set_')."""
+        try:
+            stid = validate_prefixed_id(session_type_id, "set_", "session_type_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("studio", "GET", f"/session_types/{stid}"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def check_day_availability(
+        session_type_id: str,
+        date: str,
+        timezone: str,
+    ) -> dict[str, Any]:
+        """Check booking availability for a session type on a specific day.
+
+        Args:
+            session_type_id: Session type ID (prefix 'set_').
+            date: Date in YYYY-MM-DD (or YYYY-M-D) format.
+            timezone: IANA timezone such as 'America/New_York' or 'Europe/London'.
+        """
+        try:
+            stid = validate_prefixed_id(session_type_id, "set_", "session_type_id")
+            d = validate_date(date)
+            tz = validate_timezone(timezone)
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("studio", "GET", f"/session_types/{stid}/check-day-avail/{d}-{tz}")
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def check_month_availability(
+        session_type_id: str,
+        year_month: str,
+        timezone: str,
+    ) -> dict[str, Any]:
+        """Check booking availability for a session type across a month.
+
+        Args:
+            session_type_id: Session type ID (prefix 'set_').
+            year_month: Month in YYYY-MM (or YYYY-M) format.
+            timezone: IANA timezone such as 'America/New_York' or 'Europe/London'.
+        """
+        try:
+            stid = validate_prefixed_id(session_type_id, "set_", "session_type_id")
+            ym = validate_year_month(year_month)
+            tz = validate_timezone(timezone)
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("studio", "GET", f"/session_types/{stid}/check-month-avail/{ym}-{tz}")
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_session_type_schedules() -> dict[str, Any]:
+        """List all session type availability schedules."""
+        return await _call(client.request("studio", "GET", "/session_type_schedules/"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_schedule_interval_overrides(
+        schedule_id: str,
+        as_list: bool = False,
+    ) -> dict[str, Any]:
+        """Get interval overrides for a schedule (prefix 'sch_')."""
+        try:
+            sid = validate_prefixed_id(schedule_id, "sch_", "schedule_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        suffix = "interval_overrides_list/" if as_list else "interval_overrides/"
+        return await _call(client.request("studio", "GET", f"/session_type_schedules/{sid}/{suffix}"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_sessions() -> dict[str, Any]:
+        """List all booked sessions with client and session type information."""
+        return await _call(client.request("studio", "GET", "/sessions"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_session_inquiry_count() -> dict[str, Any]:
+        """Get the count of pending session inquiries."""
+        return await _call(client.request("studio", "GET", "/sessions/inquiry/count"))
+
+    # ------------------------------------------------------------------
+    # Studio API: Invoices & Payments
+    # ------------------------------------------------------------------
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_invoices(
+        page: int = 1,
+        per_page: int = 25,
+        expand: str | None = None,
+        timeframe_filter: str | None = None,
+        to: str | None = None,
+        currency: str | None = None,
+        payment_type: Literal["all", "paid", "unpaid", "overdue"] | None = None,
+    ) -> dict[str, Any]:
+        """List invoices with optional filtering and pagination.
+
+        Note: Monetary amounts in responses are in the smallest currency unit (e.g. cents/pence).
+        """
+        cur = None
+        if currency is not None:
+            try:
+                cur = validate_currency(currency)
+            except PixiesetError as exc:
+                return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                "/invoices/",
+                params={
+                    "page": page,
+                    "per_page": per_page,
+                    "expand": expand,
+                    "timeframe_filter": timeframe_filter,
+                    "to": to,
+                    "currency": cur,
+                    "payment_type": payment_type,
+                },
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_invoice(
+        invoice_id: str,
+        expand: str | None = "all",
+    ) -> dict[str, Any]:
+        """Get details for a specific invoice (prefix 'in_'). Amounts are in smallest currency unit."""
+        try:
+            iid = validate_prefixed_id(invoice_id, "in_", "invoice_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("studio", "GET", f"/invoices/{iid}", params={"expand": expand})
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_invoice_summary(
+        timeframe_filter: str | None = None,
+        to: str | None = None,
+        currency: str | None = None,
+        payment_type: Literal["all", "paid", "unpaid", "overdue"] | None = None,
+    ) -> dict[str, Any]:
+        """Get aggregate invoice summary statistics for a timeframe and currency."""
+        cur = None
+        if currency is not None:
+            try:
+                cur = validate_currency(currency)
+            except PixiesetError as exc:
+                return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                "/invoices/invoice_summary",
+                params={
+                    "timeframe_filter": timeframe_filter,
+                    "to": to,
+                    "currency": cur,
+                    "payment_type": payment_type,
+                },
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_invoice_currencies() -> dict[str, Any]:
+        """List all currencies supported for Pixieset Studio invoicing."""
+        return await _call(client.request("studio", "GET", "/invoices/currencies/list"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_payments(
+        page: int = 1,
+        page_size: int = 25,
+        expand: str | None = None,
+        client_id: str | None = None,
+        timeframe_filter: str | None = None,
+        to: str | None = None,
+        transaction_date_to: str | None = None,
+    ) -> dict[str, Any]:
+        """List invoice payments across the studio, optionally filtered by client_id ('cl_')."""
+        cid = None
+        if client_id is not None:
+            try:
+                cid = validate_prefixed_id(client_id, "cl_", "client_id")
+            except PixiesetError as exc:
+                return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                "/invoices/payments/list/",
+                params={
+                    "page": page,
+                    "page_size": page_size,
+                    "expand": expand,
+                    "client_id": cid,
+                    "timeframe_filter": timeframe_filter,
+                    "to": to,
+                    "transaction_date_to": transaction_date_to,
+                },
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_payment(
+        invoice_id: str,
+        payment_id: str,
+        expand: str | None = "client",
+    ) -> dict[str, Any]:
+        """Get details for a specific payment ('ip_') on an invoice ('in_')."""
+        try:
+            iid = validate_prefixed_id(invoice_id, "in_", "invoice_id")
+            pid = validate_prefixed_id(payment_id, "ip_", "payment_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                f"/invoices/{iid}/payments/{pid}/",
+                params={"expand": expand},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_disputed_payments_count() -> dict[str, Any]:
+        """Get the count and total amount of disputed payments that need a response."""
+        return await _call(
+            client.request("studio", "GET", "/invoices/payments/disputed,needs-response/count")
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_client_invoice_currencies(client_id: str) -> dict[str, Any]:
+        """List currencies used in invoices for a specific client ('cl_')."""
+        try:
+            cid = validate_prefixed_id(client_id, "cl_", "client_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("studio", "GET", "/invoices_summary/currencies", params={"client_id": cid})
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_client_invoice_totals(currency: str, client_id: str) -> dict[str, Any]:
+        """Get invoice totals (paid, unpaid, overdue) for a client in a specific currency."""
+        try:
+            cur = validate_currency(currency)
+            cid = validate_prefixed_id(client_id, "cl_", "client_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                f"/invoices_summary/totals/{cur}",
+                params={"client_id": cid},
+            )
+        )
+
+    # ------------------------------------------------------------------
+    # Studio API: Contracts & Questionnaires
+    # ------------------------------------------------------------------
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_contracts(
+        page: int = 1,
+        per_page: int = 25,
+        expand: str | None = None,
+    ) -> dict[str, Any]:
+        """List client contracts (expand may be 'client' or 'all')."""
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                "/contracts/",
+                params={"page": page, "per_page": per_page, "expand": expand},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_contract(contract_id: str, expand: str | None = "all") -> dict[str, Any]:
+        """Get details, rendered HTML, and signatures for a contract (prefix 'co_')."""
+        try:
+            cid = validate_prefixed_id(contract_id, "co_", "contract_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("studio", "GET", f"/contracts/{cid}", params={"expand": expand})
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_questionnaires(
+        expand: str | None = "client",
+        page: int = 1,
+        per_page: int = 25,
+    ) -> dict[str, Any]:
+        """List client questionnaires."""
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                "/questionnaires/",
+                params={"expand": expand, "page": page, "per_page": per_page},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_questionnaire(questionnaire_id: str) -> dict[str, Any]:
+        """Get details and client responses for a questionnaire (prefix 'qu_')."""
+        try:
+            qid = validate_prefixed_id(questionnaire_id, "qu_", "questionnaire_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("studio", "GET", f"/questionnaires/{qid}"))
+
+    # ------------------------------------------------------------------
+    # Studio API: Conversations & Messaging
+    # ------------------------------------------------------------------
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_conversations(
+        client_id: str | None = None,
+        page: int = 1,
+        page_size: int = 25,
+        include_messages: bool | None = None,
+        message_status: str | None = None,
+    ) -> dict[str, Any]:
+        """List client conversations, optionally filtered by client_id ('cl_') or message_status."""
+        cid = None
+        if client_id is not None:
+            try:
+                cid = validate_prefixed_id(client_id, "cl_", "client_id")
+            except PixiesetError as exc:
+                return exc.to_dict()
+        params: dict[str, Any] = {
+            "client_id": cid,
+            "page": page,
+            "page_size": page_size,
+            "message_status": message_status,
+        }
+        if include_messages is not None:
+            params["message"] = "true" if include_messages else "false"
+        return await _call(client.request("studio", "GET", "/conversations/", params=params))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_conversation(
+        conversation_id: str,
+        include_messages: bool = True,
+    ) -> dict[str, Any]:
+        """Get details and message history for a specific conversation."""
+        try:
+            cid = validate_safe_id(conversation_id, "conversation_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                f"/conversations/{cid}/",
+                params={"messages": "true" if include_messages else "false"},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_unread_messages_count() -> dict[str, Any]:
+        """Get the total number of unread messages across all conversations."""
+        return await _call(client.request("studio", "GET", "/conversations/unread/count"))
+
+    # ------------------------------------------------------------------
+    # Studio API: Coupons & Gift Cards
+    # ------------------------------------------------------------------
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_coupons(
+        page: int = 1,
+        status_filter: Literal["all", "active", "disabled", "expired"] = "all",
+    ) -> dict[str, Any]:
+        """List discount coupons with optional status filter."""
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                "/coupons",
+                params={"page": page, "filter": status_filter},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_coupon(coupon_id: str) -> dict[str, Any]:
+        """Get details for a specific coupon (prefix 'cou_')."""
+        try:
+            cid = validate_prefixed_id(coupon_id, "cou_", "coupon_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("studio", "GET", f"/coupons/{cid}/"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_coupon_activity(
+        coupon_id: str,
+        page: int = 1,
+        per_page: int = 25,
+    ) -> dict[str, Any]:
+        """Get usage history and discount totals for a coupon (prefix 'cou_')."""
+        try:
+            cid = validate_prefixed_id(coupon_id, "cou_", "coupon_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                f"/coupons/{cid}/activity",
+                params={"page": page, "per_page": per_page},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_gift_cards(
+        page: int = 1,
+        per_page: int = 25,
+        status: Literal["all", "active", "redeemed", "expired"] = "all",
+    ) -> dict[str, Any]:
+        """List studio gift cards."""
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                "/gift_cards",
+                params={"page": page, "per_page": per_page, "status": status},
+            )
+        )
+
+    # ------------------------------------------------------------------
+    # Studio API: Templates
+    # ------------------------------------------------------------------
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_templates(
+        template_type: Literal["emails", "contracts", "invoices", "questionnaires", "quotes"],
+        page: int = 1,
+        per_page: int = 25,
+        status: Literal["active", "archived"] | None = None,
+    ) -> dict[str, Any]:
+        """List Studio templates by type (emails, contracts, invoices, questionnaires, quotes)."""
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                f"/templates/{template_type}",
+                params={"page": page, "per_page": per_page, "status": status},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_template(
+        template_type: Literal["emails", "contracts", "invoices", "questionnaires", "quotes"],
+        template_id: str,
+    ) -> dict[str, Any]:
+        """Get full details for a Studio template (prefixes: et_, ct_, itp_, qt_, qp_)."""
+        expected_prefix = TEMPLATE_PREFIXES[template_type]
+        try:
+            tid = validate_prefixed_id(template_id, expected_prefix, f"{template_type} template_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("studio", "GET", f"/templates/{template_type}/{tid}"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def render_email_template(
+        template_id: str,
+        variables: dict[str, Any] | None = None,
+        format: Literal["both", "html", "text"] = "both",
+    ) -> dict[str, Any]:
+        """Fetch rendered content for an email template (prefix 'et_') with variable values."""
+        try:
+            tid = validate_prefixed_id(template_id, "et_", "email template_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        params: dict[str, Any] = {"format": format}
+        if variables is not None:
+            params["variables"] = json.dumps(variables, separators=(",", ":"))
+        return await _call(
+            client.request("studio", "GET", f"/templates/emails/{tid}/fetch_content", params=params)
+        )
+
+    # ------------------------------------------------------------------
+    # Gallery API: Bootstrap, Collections, Downloads & Favorites
+    # ------------------------------------------------------------------
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_gallery_bootstrap() -> dict[str, Any]:
+        """Get Pixieset Gallery bootstrap configuration, account info, and workspace settings."""
+        return await _call(client.request("gallery", "GET", "/data/bootstrap"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_collections(limit: int = 30, offset: int = 0) -> dict[str, Any]:
+        """List Pixieset Gallery collections using limit/offset pagination."""
+        return await _call(
+            client.request(
+                "gallery",
+                "GET",
+                "/collections",
+                params={"limit": limit, "offset": offset},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_collection(
+        collection_id: str,
+        expand: str | None = None,
+    ) -> dict[str, Any]:
+        """Get details for a Gallery collection by numeric ID (optional expand='video_cover')."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("gallery", "GET", f"/collections/{cid}", params={"expand": expand})
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_collection_edit_data(collection_id: str) -> dict[str, Any]:
+        """Get editable settings, tags, expiry reminders, and watermark config for a collection."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("gallery", "GET", f"/collections/{cid}/edit"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_collection_galleries(collection_id: str) -> dict[str, Any]:
+        """List all photo/video galleries inside a collection."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("gallery", "GET", f"/collections/{cid}/galleries"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def check_collection_before_hooks(
+        collection_id: str,
+        hook: Literal["before_show", "before_download_settings"] = "before_show",
+    ) -> dict[str, Any]:
+        """Run a Gallery collection pre-action validation hook (before_show or before_download_settings)."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("gallery", "GET", f"/collections/{cid}/{hook}"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_collection_clients(collection_id: str) -> dict[str, Any]:
+        """Get clients who have access to a Gallery collection."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("gallery", "GET", f"/collections/{cid}/clients"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_collection_visitor_emails(collection_id: str) -> dict[str, Any]:
+        """Get visitor email addresses collected for a Gallery collection."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("gallery", "GET", f"/collections/{cid}/visitor_emails"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_collection_downloads(
+        collection_id: str,
+        download_type: Literal["all", "photos", "videos"] = "all",
+    ) -> dict[str, Any]:
+        """Get download activity for a Gallery collection ('all', 'photos', or 'videos')."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        suffix_map = {
+            "all": "downloads/",
+            "photos": "photo_downloads",
+            "videos": "gallery_video_downloads",
+        }
+        return await _call(
+            client.request("gallery", "GET", f"/collections/{cid}/{suffix_map[download_type]}")
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_collection_photo_sharing_links(collection_id: str) -> dict[str, Any]:
+        """Get shareable photo links for a Gallery collection."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("gallery", "GET", f"/collections/{cid}/photo_sharing_links")
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_collection_favorites(collection_id: str) -> dict[str, Any]:
+        """Get client favorite selections for a Gallery collection."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("gallery", "GET", f"/collections/{cid}/favorites"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_starred_photos() -> dict[str, Any]:
+        """Get all starred/favorited photos across all Gallery collections."""
+        return await _call(client.request("gallery", "GET", "/photos/starred"))
+
+    # ------------------------------------------------------------------
+    # Write tools (registered only when PIXIESET_ALLOW_WRITES=true)
+    # ------------------------------------------------------------------
+
+    if not allow_writes:
+        return
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def create_client(
+        first_name: str,
+        last_name: str,
+        email: str,
+        phone: str | None = None,
+        company: str | None = None,
+        job_title: str | None = None,
+        address_info: dict[str, Any] | None = None,
+        notes: str | None = None,
+        client_type: Literal["client", "lead", "other"] | None = None,
+    ) -> dict[str, Any]:
+        """Create a new client or lead in Pixieset Studio."""
+        payload: dict[str, Any] = {
+            "first_name": first_name,
+            "last_name": last_name,
+            "email": email,
+        }
+        optional = {
+            "phone": phone,
+            "company": company,
+            "job_title": job_title,
+            "address_info": address_info,
+            "notes": notes,
+            "type": client_type,
+        }
+        payload.update({k: v for k, v in optional.items() if v is not None})
+        return await _call(client.request("studio", "POST", "/clients/", json_body=payload))
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_client(client_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+        """Update an existing Pixieset Studio client (prefix 'cl_')."""
+        try:
+            cid = validate_prefixed_id(client_id, "cl_", "client_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("studio", "PUT", f"/clients/{cid}", json_body=updates))
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def create_session_type(payload: dict[str, Any]) -> dict[str, Any]:
+        """Create a new photography session type (amounts in smallest currency unit)."""
+        return await _call(client.request("studio", "POST", "/session_types", json_body=payload))
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_session_type(session_type_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+        """Update an existing session type (prefix 'set_')."""
+        try:
+            stid = validate_prefixed_id(session_type_id, "set_", "session_type_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("studio", "PUT", f"/session_types/{stid}", json_body=updates)
+        )
+
+    @mcp.tool(annotations=DESTRUCTIVE_ANNOTATIONS)
+    async def delete_session_type(session_type_id: str) -> dict[str, Any]:
+        """Delete a photography session type (prefix 'set_')."""
+        try:
+            stid = validate_prefixed_id(session_type_id, "set_", "session_type_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("studio", "DELETE", f"/session_types/{stid}"))
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_session_type_status(
+        session_type_id: str,
+        status: Literal["published", "draft"],
+    ) -> dict[str, Any]:
+        """Update the publication status ('published' or 'draft') of a session type."""
+        try:
+            stid = validate_prefixed_id(session_type_id, "set_", "session_type_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "PUT",
+                f"/session_types/{stid}/update_status",
+                json_body={"status": status},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_schedule_interval(
+        schedule_id: str,
+        interval_id: str,
+        updates: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Update a schedule interval ('sa_') on a session type schedule ('sch_')."""
+        try:
+            sid = validate_prefixed_id(schedule_id, "sch_", "schedule_id")
+            iid = validate_prefixed_id(interval_id, "sa_", "interval_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "PUT",
+                f"/session_type_schedules/{sid}/session_type_schedule_intervals/{iid}",
+                json_body=updates,
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def associate_session_type_template(
+        session_type_id: str,
+        template_type: Literal["contract", "questionnaire"],
+        template_id: str,
+    ) -> dict[str, Any]:
+        """Associate a contract ('ct_') or questionnaire ('qt_') template with a session type."""
+        prefix = "ct_" if template_type == "contract" else "qt_"
+        try:
+            stid = validate_prefixed_id(session_type_id, "set_", "session_type_id")
+            tid = validate_prefixed_id(template_id, prefix, f"{template_type} template_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "studio",
+                "PUT",
+                f"/session_types/{stid}/templates/{template_type}/{tid}",
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def manage_session_type_taxes(
+        session_type_id: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Configure taxes for a session type (prefix 'set_')."""
+        try:
+            stid = validate_prefixed_id(session_type_id, "set_", "session_type_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("studio", "POST", f"/session_types/{stid}/taxes", json_body=payload)
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def create_conversation_message(
+        conversation_id: str,
+        content: str,
+        attachment_ids: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Send a message to a client conversation."""
+        try:
+            cid = validate_safe_id(conversation_id, "conversation_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        payload: dict[str, Any] = {
+            "conversation_id": cid,
+            "content": content,
+            "attachment_ids": attachment_ids or [],
+        }
+        return await _call(
+            client.request("studio", "POST", "/conversation_messages", json_body=payload)
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def get_attachment_upload_url(
+        filename: str,
+        content_type: str,
+        file_size: int,
+    ) -> dict[str, Any]:
+        """Request a signed upload URL for a conversation message attachment."""
+        return await _call(
+            client.request(
+                "studio",
+                "GET",
+                "/conversation_message_attachments/upload_url",
+                params={
+                    "filename": filename,
+                    "content_type": content_type,
+                    "file_size": file_size,
+                },
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def create_coupon(
+        code: str,
+        discount_type: Literal["percentage", "fixed_amount"],
+        discount_value: int,
+        usage_limit: int | None = None,
+        expires_at: str | None = None,
+        minimum_order_amount: int | None = None,
+        description: str | None = None,
+    ) -> dict[str, Any]:
+        """Create a discount coupon. Fixed amounts are in smallest currency unit (cents/pence)."""
+        payload: dict[str, Any] = {
+            "code": code,
+            "discount_type": discount_type,
+            "discount_value": discount_value,
+        }
+        optional = {
+            "usage_limit": usage_limit,
+            "expires_at": expires_at,
+            "minimum_order_amount": minimum_order_amount,
+            "description": description,
+        }
+        payload.update({k: v for k, v in optional.items() if v is not None})
+        return await _call(client.request("studio", "POST", "/coupons", json_body=payload))
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_coupon(coupon_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+        """Update an existing coupon (prefix 'cou_')."""
+        try:
+            cid = validate_prefixed_id(coupon_id, "cou_", "coupon_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("studio", "PUT", f"/coupons/{cid}", json_body=updates))
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def disable_coupon(coupon_id: str) -> dict[str, Any]:
+        """Disable an active coupon without deleting its usage history (prefix 'cou_')."""
+        try:
+            cid = validate_prefixed_id(coupon_id, "cou_", "coupon_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("studio", "PUT", f"/coupons/{cid}/disable"))
+
+    @mcp.tool(annotations=DESTRUCTIVE_ANNOTATIONS)
+    async def delete_coupon(coupon_id: str) -> dict[str, Any]:
+        """Permanently delete a coupon (prefix 'cou_'). Cannot be undone."""
+        try:
+            cid = validate_prefixed_id(coupon_id, "cou_", "coupon_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("studio", "DELETE", f"/coupons/{cid}"))
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_contract_template(
+        template_id: str,
+        updates: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Update an existing contract template (prefix 'ct_')."""
+        try:
+            tid = validate_prefixed_id(template_id, "ct_", "contract template_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("studio", "PUT", f"/templates/contracts/{tid}", json_body=updates)
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_collection(collection_id: str, updates: dict[str, Any]) -> dict[str, Any]:
+        """Update properties and settings of a Gallery collection by numeric ID."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("gallery", "PUT", f"/collections/{cid}", json_body=updates)
+        )

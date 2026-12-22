@@ -1,0 +1,65 @@
+# Pixieset MCP server (Swarm, pinned to the Oracle VPS).
+# Public entry: pixieset-mcp.callmetak.com -> pixieset-mcp:3000 via caddy.* labels.
+# Protected by self-contained OAuth 2.1 (Client ID + Client Secret) for Gemini app.
+services:
+  pixieset-mcp:
+    image: ${PIXIESET_MCP_IMAGE:?set in Komodo stack env}
+    read_only: true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+    environment:
+      TZ: ${TZ:-America/New_York}
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "3000"
+      MCP_PUBLIC_URL: ${MCP_PUBLIC_URL:-https://pixieset-mcp.callmetak.com}
+      MCP_OAUTH_CLIENT_ID: ${MCP_OAUTH_CLIENT_ID:?set in Komodo stack env}
+      MCP_OAUTH_CLIENT_SECRET: ${MCP_OAUTH_CLIENT_SECRET:?set in Komodo stack env}
+      MCP_TOKEN_SIGNING_SECRET: ${MCP_TOKEN_SIGNING_SECRET:-}
+      MCP_OAUTH_APPROVAL_PASSWORD: ${MCP_OAUTH_APPROVAL_PASSWORD:-}
+      MCP_OAUTH_ALLOWED_REDIRECT_URIS: ${MCP_OAUTH_ALLOWED_REDIRECT_URIS:-}
+      MCP_OAUTH_REQUIRE_PKCE: ${MCP_OAUTH_REQUIRE_PKCE:-false}
+      PIXIESET_COOKIE: ${PIXIESET_COOKIE:-}
+      PIXIESET_STUDIO_COOKIE: ${PIXIESET_STUDIO_COOKIE:-}
+      PIXIESET_GALLERY_COOKIE: ${PIXIESET_GALLERY_COOKIE:-}
+      PIXIESET_CSRF_TOKEN: ${PIXIESET_CSRF_TOKEN:-}
+      PIXIESET_EMAIL: ${PIXIESET_EMAIL:-}
+      PIXIESET_PASSWORD: ${PIXIESET_PASSWORD:-}
+      PIXIESET_ALLOW_WRITES: ${PIXIESET_ALLOW_WRITES:-true}
+      PIXIESET_TIMEOUT_SECONDS: ${PIXIESET_TIMEOUT_SECONDS:-20}
+      LOG_LEVEL: ${LOG_LEVEL:-WARNING}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "/app/.venv/bin/python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=3)",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - overlay_network
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.labels.vps == true
+      restart_policy:
+        condition: any
+        delay: 5s
+      labels:
+        - caddy=pixieset-mcp.callmetak.com
+        - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
+        - caddy.reverse_proxy={{upstreams 3000}}
+      update_config:
+        order: stop-first
+        parallelism: 1
+        failure_action: rollback
+
+networks:
+  overlay_network:
+    external: true

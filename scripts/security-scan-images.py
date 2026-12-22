@@ -23,7 +23,11 @@ os.chdir(ROOT)
 def arch_for(path: str) -> str:
     if path.startswith("gateway/"):
         return "linux/arm64"
-    if path.startswith("apps/hermes/") or path.startswith("apps/homepage/"):
+    if (
+        path.startswith("apps/hermes/")
+        or path.startswith("apps/homepage/")
+        or path.startswith("apps/pixieset-mcp/")
+    ):
         return "linux/arm64"
     return "linux/amd64"
 

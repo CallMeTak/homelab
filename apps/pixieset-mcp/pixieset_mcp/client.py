@@ -1,0 +1,409 @@
+"""Async HTTP client for Pixieset Studio and Gallery APIs."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from typing import Any, Literal
+from urllib.parse import quote, unquote, urlparse
+
+import httpx
+
+from pixieset_mcp.config import Settings
+
+LOG = logging.getLogger("pixieset-mcp.client")
+
+ApiSurface = Literal["studio", "gallery"]
+
+SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+NUMERIC_ID_RE = re.compile(r"^\d{1,20}$")
+DATE_RE = re.compile(r"^\d{4}-\d{1,2}-\d{1,2}$")
+YEAR_MONTH_RE = re.compile(r"^\d{4}-\d{1,2}$")
+TIMEZONE_RE = re.compile(r"^[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+){0,2}$")
+CURRENCY_RE = re.compile(r"^[A-Za-z]{3}$")
+
+TRANSIENT_STATUSES = frozenset({429, 502, 503, 504})
+
+
+class PixiesetError(Exception):
+    """Structured error raised when a Pixieset API request fails."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        code: str = "pixieset_error",
+        details: Any = None,
+    ) -> None:
+        super().__init__(message)
+        self.message = message
+        self.status_code = status_code
+        self.code = code
+        self.details = details
+
+    def to_dict(self) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "ok": False,
+            "error": self.code,
+            "message": self.message,
+        }
+        if self.status_code is not None:
+            payload["status_code"] = self.status_code
+        if self.details is not None:
+            payload["details"] = self.details
+        return payload
+
+
+def validate_prefixed_id(value: str, prefix: str, label: str) -> str:
+    """Validate a Pixieset Studio resource ID (prefix + safe alphanumeric token)."""
+    cleaned = value.strip() if isinstance(value, str) else ""
+    if not cleaned or not cleaned.startswith(prefix):
+        raise PixiesetError(
+            f"Invalid {label}: must start with '{prefix}'.",
+            code="invalid_id_format",
+        )
+    if not SAFE_SEGMENT_RE.fullmatch(cleaned) or len(cleaned) <= len(prefix) or len(cleaned) > 80:
+        raise PixiesetError(
+            f"Invalid {label}: contains unsupported characters or invalid length.",
+            code="invalid_id_format",
+        )
+    return cleaned
+
+
+def validate_numeric_id(value: str | int, label: str) -> str:
+    """Validate a numeric Pixieset Gallery resource ID."""
+    cleaned = str(value).strip()
+    if not NUMERIC_ID_RE.fullmatch(cleaned):
+        raise PixiesetError(
+            f"Invalid {label}: must be a numeric identifier.",
+            code="invalid_id_format",
+        )
+    return cleaned
+
+
+def validate_safe_id(value: str, label: str) -> str:
+    """Validate a non-empty URL path ID without prefix assumptions."""
+    cleaned = value.strip() if isinstance(value, str) else ""
+    if not cleaned or not SAFE_SEGMENT_RE.fullmatch(cleaned) or cleaned in (".", ".."):
+        raise PixiesetError(
+            f"Invalid {label}: must contain only letters, digits, '.', '_', or '-'.",
+            code="invalid_id_format",
+        )
+    return cleaned
+
+
+def validate_currency(value: str) -> str:
+    cleaned = value.strip().lower() if isinstance(value, str) else ""
+    if not CURRENCY_RE.fullmatch(cleaned):
+        raise PixiesetError(
+            "Invalid currency code: expected a 3-letter ISO code such as 'usd' or 'gbp'.",
+            code="invalid_currency",
+        )
+    return cleaned
+
+
+def validate_date(value: str) -> str:
+    cleaned = value.strip() if isinstance(value, str) else ""
+    if not DATE_RE.fullmatch(cleaned):
+        raise PixiesetError(
+            "Invalid date: expected YYYY-MM-DD (or YYYY-M-D).",
+            code="invalid_arguments",
+        )
+    return cleaned
+
+
+def validate_year_month(value: str) -> str:
+    cleaned = value.strip() if isinstance(value, str) else ""
+    if not YEAR_MONTH_RE.fullmatch(cleaned):
+        raise PixiesetError(
+            "Invalid year_month: expected YYYY-MM (or YYYY-M).",
+            code="invalid_arguments",
+        )
+    return cleaned
+
+
+def validate_timezone(value: str) -> str:
+    cleaned = value.strip() if isinstance(value, str) else ""
+    if not TIMEZONE_RE.fullmatch(cleaned) or ".." in cleaned:
+        raise PixiesetError(
+            "Invalid timezone: expected an IANA timezone such as 'America/New_York' or 'Europe/London'.",
+            code="invalid_arguments",
+        )
+    return cleaned
+
+
+def _extract_xsrf_from_cookie(cookie_header: str) -> str:
+    """Extract XSRF-TOKEN or CSRF cookie value from a Cookie header if present."""
+    if not cookie_header:
+        return ""
+    for part in cookie_header.split(";"):
+        name, sep, val = part.strip().partition("=")
+        if not sep:
+            continue
+        if name.upper() in ("XSRF-TOKEN", "CSRF-TOKEN", "CSRFTOKEN"):
+            return unquote(val.strip())
+    return ""
+
+
+def _parse_cookie_dict(cookie_header: str) -> dict[str, str]:
+    cookies: dict[str, str] = {}
+    for part in cookie_header.split(";"):
+        name, sep, val = part.strip().partition("=")
+        if sep and name.strip():
+            cookies[name.strip()] = val.strip()
+    return cookies
+
+
+def _format_cookie_dict(cookies: dict[str, str]) -> str:
+    return "; ".join(f"{k}={v}" for k, v in cookies.items())
+
+
+def _origin_from_api_url(api_url: str) -> str:
+    parsed = urlparse(api_url)
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+class PixiesetClient:
+    """Async client wrapping Pixieset Studio and Gallery v1 APIs."""
+
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._settings = settings
+        self._transport = transport
+        self._cookies: dict[ApiSurface, str] = {
+            "studio": settings.studio_cookie,
+            "gallery": settings.gallery_cookie,
+        }
+        self._csrf_token = settings.csrf_token
+        self._reauth_lock = asyncio.Lock()
+        self._client = httpx.AsyncClient(
+            timeout=httpx.Timeout(settings.timeout_seconds, connect=min(5.0, settings.timeout_seconds)),
+            follow_redirects=False,
+            trust_env=False,
+            transport=transport,
+        )
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    def _base_url(self, surface: ApiSurface) -> str:
+        return self._settings.studio_base_url if surface == "studio" else self._settings.gallery_base_url
+
+    def _has_credentials(self, surface: ApiSurface) -> bool:
+        return bool(
+            self._cookies[surface]
+            or self._settings.api_token
+            or (self._settings.pixieset_email and self._settings.pixieset_password)
+        )
+
+    def _headers_for(self, surface: ApiSurface, method: str) -> dict[str, str]:
+        headers: dict[str, str] = {
+            "Accept": "application/json",
+            "X-Requested-With": "XMLHttpRequest",
+        }
+        cookie = self._cookies[surface]
+        if cookie:
+            headers["Cookie"] = cookie
+        if self._settings.api_token:
+            headers["Authorization"] = f"Bearer {self._settings.api_token}"
+        if method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+            headers["Content-Type"] = "application/json"
+            csrf = self._csrf_token or _extract_xsrf_from_cookie(cookie)
+            if csrf:
+                headers["X-CSRF-Token"] = csrf
+                headers["X-XSRF-TOKEN"] = csrf
+        return headers
+
+    async def _attempt_login(self, surface: ApiSurface) -> bool:
+        """Attempt web login when PIXIESET_EMAIL and PIXIESET_PASSWORD are configured."""
+        if not (self._settings.pixieset_email and self._settings.pixieset_password):
+            return False
+
+        async with self._reauth_lock:
+            origin = _origin_from_api_url(self._base_url(surface))
+            login_url = f"{origin}/login"
+            merged_cookies = _parse_cookie_dict(self._cookies[surface])
+            try:
+                # Fetch login page first to collect any CSRF cookie.
+                preflight = await self._client.get(
+                    login_url,
+                    headers={"Accept": "text/html,application/json"},
+                )
+                for k, v in preflight.cookies.items():
+                    merged_cookies[k] = v
+                headers: dict[str, str] = {"Accept": "application/json, text/html"}
+                if merged_cookies:
+                    headers["Cookie"] = _format_cookie_dict(merged_cookies)
+                csrf = self._csrf_token or _extract_xsrf_from_cookie(headers.get("Cookie", ""))
+                if csrf:
+                    headers["X-CSRF-Token"] = csrf
+                    headers["X-XSRF-TOKEN"] = csrf
+
+                response = await self._client.post(
+                    login_url,
+                    headers=headers,
+                    data={
+                        "email": self._settings.pixieset_email,
+                        "password": self._settings.pixieset_password,
+                    },
+                )
+            except httpx.HTTPError:
+                LOG.warning("Pixieset login request failed due to transport error.")
+                return False
+
+            if response.status_code not in (200, 201, 204, 302):
+                LOG.warning("Pixieset login failed with HTTP status %s.", response.status_code)
+                return False
+
+            for k, v in response.cookies.items():
+                merged_cookies[k] = v
+            if not merged_cookies:
+                return False
+
+            cookie_str = _format_cookie_dict(merged_cookies)
+            self._cookies[surface] = cookie_str
+            extracted_csrf = _extract_xsrf_from_cookie(cookie_str)
+            if extracted_csrf and not self._settings.csrf_token:
+                self._csrf_token = extracted_csrf
+            return True
+
+    async def request(
+        self,
+        surface: ApiSurface,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json_body: dict[str, Any] | None = None,
+    ) -> Any:
+        """Send an authenticated request to the Pixieset Studio or Gallery API."""
+        method_upper = method.upper()
+        if not self._has_credentials(surface):
+            raise PixiesetError(
+                (
+                    f"Pixieset {surface} credentials are not configured. "
+                    "Set PIXIESET_COOKIE (or PIXIESET_STUDIO_COOKIE / PIXIESET_GALLERY_COOKIE) "
+                    "or PIXIESET_EMAIL and PIXIESET_PASSWORD."
+                ),
+                status_code=401,
+                code="authentication_not_configured",
+            )
+
+        if not self._cookies[surface] and not self._settings.api_token:
+            await self._attempt_login(surface)
+
+        cleaned_params = (
+            {k: v for k, v in params.items() if v is not None} if params else None
+        )
+        normalized_path = path if path.startswith("/") else f"/{path}"
+        url = f"{self._base_url(surface)}{normalized_path}"
+
+        reauthenticated = False
+        max_attempts = 3 if method_upper == "GET" else 1
+
+        for attempt in range(1, max_attempts + 1):
+            headers = self._headers_for(surface, method_upper)
+            try:
+                response = await self._client.request(
+                    method_upper,
+                    url,
+                    headers=headers,
+                    params=cleaned_params,
+                    json=json_body,
+                )
+            except httpx.TimeoutException as exc:
+                if attempt < max_attempts:
+                    await asyncio.sleep(0.5 * (2 ** (attempt - 1)))
+                    continue
+                raise PixiesetError(
+                    "Request to Pixieset timed out.",
+                    code="upstream_timeout",
+                ) from exc
+            except httpx.HTTPError as exc:
+                if attempt < max_attempts:
+                    await asyncio.sleep(0.5 * (2 ** (attempt - 1)))
+                    continue
+                raise PixiesetError(
+                    "Network error communicating with Pixieset.",
+                    code="upstream_network_error",
+                ) from exc
+
+            # Merge any refreshed Set-Cookie headers from Pixieset.
+            if response.cookies:
+                existing = _parse_cookie_dict(self._cookies[surface])
+                for k, v in response.cookies.items():
+                    existing[k] = v
+                self._cookies[surface] = _format_cookie_dict(existing)
+
+            if response.status_code == 401 and not reauthenticated:
+                reauthenticated = True
+                if await self._attempt_login(surface):
+                    continue
+
+            if response.status_code in TRANSIENT_STATUSES and attempt < max_attempts:
+                await asyncio.sleep(0.5 * (2 ** (attempt - 1)))
+                continue
+
+            return self._parse_response(response, surface)
+
+        raise PixiesetError("Pixieset request failed after retries.", code="upstream_error")
+
+    @staticmethod
+    def _parse_response(response: httpx.Response, surface: ApiSurface) -> Any:
+        status = response.status_code
+        if status == 204:
+            return {"ok": True, "status_code": 204}
+
+        content_type = response.headers.get("content-type", "").lower()
+        body: Any
+        if "json" in content_type or response.text.lstrip().startswith(("{", "[")):
+            try:
+                body = response.json()
+            except ValueError:
+                body = {"raw_text": response.text[:1000]}
+        else:
+            body = {"raw_text": response.text[:1000]}
+
+        if 200 <= status < 300:
+            return body
+
+        message = f"Pixieset {surface} API returned HTTP {status}."
+        code = f"http_{status}"
+        details: Any = None
+
+        if isinstance(body, dict):
+            err = body.get("error")
+            if isinstance(err, dict):
+                code = str(err.get("code") or code)
+                message = str(err.get("message") or message)
+                details = err.get("details")
+            else:
+                if isinstance(body.get("code"), str):
+                    code = body["code"]
+                if isinstance(body.get("message"), str):
+                    message = body["message"]
+                elif isinstance(err, str):
+                    message = err
+                if "details" in body:
+                    details = body["details"]
+
+        if status == 401:
+            code = "authentication_required"
+            message = (
+                f"Pixieset {surface} session expired or invalid (HTTP 401). "
+                "Refresh your Pixieset session cookie or check credentials."
+            )
+        elif status == 403:
+            code = "forbidden"
+
+        raise PixiesetError(message, status_code=status, code=code, details=details)
+
+    @staticmethod
+    def encode_segment(segment: str) -> str:
+        return quote(segment, safe="")

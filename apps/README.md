@@ -49,6 +49,7 @@ Swarm rules for every file in `apps/<name>/docker-compose.yml`:
 | `hermes` | `hermes-agent`, `searxng`, `firecrawl`, `playwright-service`, `rabbitmq`, `nuq-postgres`, `redis` | `hermes-agent:9120` (`hermes.callmetak.com`) | Komodo stack env (`HERMES_WEBAPP_*`, `HERMES_FIRECRAWL_API_KEY`, `HERMES_API_SERVER_KEY`, `HERMES_POSTGRES_PASSWORD`, `HERMES_SEARXNG_SECRET`) |
 | `homepage` | `homepage` | `homepage:3000` (`home.callmetak.com`) | Komodo stack env (`HOMEPAGE_AUTH_SECRET`, `HOMEPAGE_AUTH_PASSWORD`; both secret) |
 | `jazzy` | `jazzy` | `jazzy:80` (`jazzy.callmetak.com`) | none (static; optional `TZ`) |
+| `pixieset-mcp` | `pixieset-mcp` | `pixieset-mcp:3000` (`pixieset-mcp.callmetak.com`) | Komodo stack env (`PIXIESET_MCP_IMAGE`, `MCP_OAUTH_CLIENT_ID`, `MCP_OAUTH_CLIENT_SECRET`, `MCP_OAUTH_APPROVAL_PASSWORD`, `PIXIESET_STUDIO_COOKIE`, `PIXIESET_GALLERY_COOKIE`, `PIXIESET_CSRF_TOKEN`) |
 
 Authentik is no longer here — it is part of `gateway/` on the VPS. `adguardhome`
 is not converted: it is a host-network/DNS service; keep it plain Docker on the

@@ -54,7 +54,7 @@ def _html_security_headers() -> dict[str, str]:
     return {
         "Cache-Control": "no-store",
         "Pragma": "no-cache",
-        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
         "X-Frame-Options": "DENY",
         "X-Content-Type-Options": "nosniff",
         "Referrer-Policy": "no-referrer",
@@ -134,9 +134,10 @@ class _AuthorizationCode:
 class OAuthServer:
     """Self-contained OAuth 2.1 authorization server for a single pre-registered client."""
 
+    CONSENT_TTL_SECONDS = 900
+
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
-        self._pending_consents: dict[str, _PendingConsent] = {}
         self._auth_codes: dict[str, _AuthorizationCode] = {}
         self._revoked_jtis: dict[str, float] = {}
 
@@ -163,11 +164,75 @@ class OAuthServer:
         return " ".join(supported)
 
     def _prune(self, now: float) -> None:
-        self._pending_consents = {
-            k: v for k, v in self._pending_consents.items() if v.expires_at > now
-        }
         self._auth_codes = {k: v for k, v in self._auth_codes.items() if v.expires_at > now}
         self._revoked_jtis = {k: exp for k, exp in self._revoked_jtis.items() if exp > now}
+
+    def _sign_consent(self, pending: _PendingConsent) -> str:
+        payload = {
+            "typ": "consent",
+            "client_id": pending.client_id,
+            "redirect_uri": pending.redirect_uri,
+            "state": pending.state,
+            "scope": pending.scope,
+            "code_challenge": pending.code_challenge,
+            "code_challenge_method": pending.code_challenge_method,
+            "exp": int(pending.expires_at),
+            "nonce": secrets.token_hex(8),
+        }
+        payload_b64 = _b64url_encode(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+        sig = hmac.new(
+            self._settings.token_signing_key,
+            f"consent.{payload_b64}".encode("ascii"),
+            hashlib.sha256,
+        ).digest()
+        return f"{payload_b64}.{_b64url_encode(sig)}"
+
+    def _verify_consent(self, token: str, now: float) -> _PendingConsent | None:
+        if not token or token.count(".") != 1:
+            return None
+        payload_b64, sig_b64 = token.split(".", 1)
+        expected = _b64url_encode(
+            hmac.new(
+                self._settings.token_signing_key,
+                f"consent.{payload_b64}".encode("ascii"),
+                hashlib.sha256,
+            ).digest()
+        )
+        if not hmac.compare_digest(sig_b64, expected):
+            return None
+        try:
+            payload = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
+        except Exception:
+            return None
+        if not isinstance(payload, dict) or payload.get("typ") != "consent":
+            return None
+        exp = payload.get("exp")
+        if not isinstance(exp, (int, float)) or exp <= now:
+            return None
+        client_id = payload.get("client_id")
+        redirect_uri = payload.get("redirect_uri")
+        scope = payload.get("scope")
+        if (
+            not isinstance(client_id, str)
+            or not hmac.compare_digest(client_id, self._settings.oauth_client_id)
+            or not isinstance(redirect_uri, str)
+            or not is_redirect_uri_allowed(redirect_uri, self._settings.oauth_allowed_redirect_uris)
+            or not isinstance(scope, str)
+        ):
+            return None
+        return _PendingConsent(
+            client_id=client_id,
+            redirect_uri=redirect_uri,
+            state=payload.get("state") if isinstance(payload.get("state"), str) else None,
+            scope=scope,
+            code_challenge=payload.get("code_challenge")
+            if isinstance(payload.get("code_challenge"), str)
+            else None,
+            code_challenge_method=payload.get("code_challenge_method")
+            if isinstance(payload.get("code_challenge_method"), str)
+            else None,
+            expires_at=float(exp),
+        )
 
     def _issue_token(self, *, token_use: str, scope: str, ttl: int) -> str:
         now = int(time.time())
@@ -364,7 +429,7 @@ class OAuthServer:
     label {{ display: block; margin: 12px 0 6px; font-size: 0.9rem; }}
     input[type="password"] {{ width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; box-sizing: border-box; }}
     .err {{ color: #fca5a5; background: #450a0a; border: 1px solid #7f1d1d; padding: 10px; border-radius: 8px; }}
-    .actions {{ display: flex; gap: 12px; margin-top: 20px; }}
+    .actions {{ display: flex; flex-direction: row-reverse; gap: 12px; margin-top: 20px; }}
     button {{ flex: 1; padding: 10px 16px; border-radius: 8px; border: 0; font-weight: 600; cursor: pointer; }}
     .approve {{ background: #2563eb; color: #ffffff; }}
     .deny {{ background: #334155; color: #e2e8f0; }}
@@ -381,8 +446,8 @@ class OAuthServer:
       <input type="hidden" name="form_token" value="{html.escape(form_token)}" />
       {password_html}
       <div class="actions">
-        <button class="deny" type="submit" name="decision" value="deny" formnovalidate>Deny</button>
         <button class="approve" type="submit" name="decision" value="approve">Approve</button>
+        <button class="deny" type="submit" name="decision" value="deny" formnovalidate>Deny</button>
       </div>
     </form>
   </main>
@@ -459,11 +524,6 @@ class OAuthServer:
                     )
                 code_challenge_method = "S256"
 
-            if len(self._pending_consents) >= MAX_IN_MEMORY_RECORDS:
-                oldest = min(self._pending_consents, key=lambda k: self._pending_consents[k].expires_at)
-                self._pending_consents.pop(oldest, None)
-
-            form_token = secrets.token_urlsafe(32)
             pending = _PendingConsent(
                 client_id=client_id,
                 redirect_uri=redirect_uri,
@@ -471,18 +531,17 @@ class OAuthServer:
                 scope=scope,
                 code_challenge=code_challenge,
                 code_challenge_method=code_challenge_method,
-                expires_at=now + self._settings.oauth_code_ttl,
+                expires_at=now + max(self.CONSENT_TTL_SECONDS, self._settings.oauth_code_ttl),
             )
-            self._pending_consents[form_token] = pending
+            form_token = self._sign_consent(pending)
             return self._render_consent_page(form_token=form_token, pending=pending)
 
         # POST /oauth/authorize
         form_data = await request.form()
         form_token = str(form_data.get("form_token", "")).strip()
-        decision = str(form_data.get("decision", "")).strip().lower()
-        pending = self._pending_consents.get(form_token)
-        if not pending or pending.expires_at <= now:
-            self._pending_consents.pop(form_token, None)
+        decision = str(form_data.get("decision", "approve")).strip().lower()
+        pending = self._verify_consent(form_token, now)
+        if not pending:
             return JSONResponse(
                 {
                     "error": "invalid_request",
@@ -492,8 +551,7 @@ class OAuthServer:
                 headers=_no_store_headers(),
             )
 
-        if decision != "approve":
-            self._pending_consents.pop(form_token, None)
+        if decision == "deny":
             query: dict[str, str] = {"error": "access_denied"}
             if pending.state is not None:
                 query["state"] = pending.state
@@ -512,7 +570,6 @@ class OAuthServer:
                     error_message="Invalid approval passphrase.",
                 )
 
-        self._pending_consents.pop(form_token, None)
         if len(self._auth_codes) >= MAX_IN_MEMORY_RECORDS:
             oldest = min(self._auth_codes, key=lambda k: self._auth_codes[k].expires_at)
             self._auth_codes.pop(oldest, None)

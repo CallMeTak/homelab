@@ -138,6 +138,8 @@ async def test_authorization_code_pkce_refresh_and_revoke_flow():
             )
             assert res.status_code == 200
             assert "Authorize Pixieset MCP" in res.text
+            assert "form-action" not in res.headers.get("content-security-policy", "")
+            assert res.text.index('value="approve"') < res.text.index('value="deny"')
             match = re.search(r'name="form_token" value="([^"]+)"', res.text)
             assert match is not None
             form_token = match.group(1)

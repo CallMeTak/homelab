@@ -1,10 +1,14 @@
 name: build-pixieset-mcp
 
-# Manual build and publish workflow for the Pixieset MCP server container image.
+# Build and publish workflow for the Pixieset MCP server container image.
+# Triggers on explicit release tags (pixieset-mcp-v*) or manual workflow_dispatch.
 # Runs unit tests first, then builds and pushes a multi-arch image
 # (linux/arm64 for Oracle VPS, linux/amd64 for unRAID) to GHCR with SLSA
 # build provenance.
 on:
+  push:
+    tags:
+      - "pixieset-mcp-v*"
   workflow_dispatch:
     inputs:
       tag:
@@ -25,6 +29,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      image_tag: ${{ steps.resolve.outputs.image_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,14 +38,23 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: false
-      - name: Validate release tag format
+      - name: Resolve and validate release tag
+        id: resolve
         env:
-          IMAGE_TAG: ${{ inputs.tag }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            IMAGE_TAG="$INPUT_TAG"
+          else
+            IMAGE_TAG="${REF_NAME#pixieset-mcp-}"
+          fi
           if [[ ! "$IMAGE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z]+)?$ ]]; then
-            echo "Invalid tag format: expected semver like v0.1.0" >&2
+            echo "Invalid tag format: expected semver like v0.1.0 (got '$IMAGE_TAG')" >&2
             exit 1
           fi
+          echo "image_tag=${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
       - name: Run unit tests
         working-directory: apps/pixieset-mcp
         run: |
@@ -63,7 +78,7 @@ jobs:
         id: meta
         env:
           REPO: ${{ github.repository_owner }}
-          IMAGE_TAG: ${{ inputs.tag }}
+          IMAGE_TAG: ${{ needs.test.outputs.image_tag }}
           SHA: ${{ github.sha }}
         run: |
           OWNER_LOWER="$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
@@ -100,7 +115,7 @@ jobs:
       - name: Write pinned image summary
         env:
           IMAGE_NAME: ${{ steps.meta.outputs.image }}
-          IMAGE_TAG: ${{ inputs.tag }}
+          IMAGE_TAG: ${{ needs.test.outputs.image_tag }}
           IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           {

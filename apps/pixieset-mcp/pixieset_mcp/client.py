@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import logging
 import re
 from typing import Any, Literal
@@ -147,6 +149,18 @@ def _extract_xsrf_from_cookie(cookie_header: str) -> str:
     return ""
 
 
+def _is_laravel_encrypted_token(token: str) -> bool:
+    """Detect Laravel encrypted XSRF-TOKEN cookie payloads (base64 JSON with iv/value/mac)."""
+    if not token.startswith("eyJ"):
+        return False
+    try:
+        padded = token + "=" * (-len(token) % 4)
+        decoded = json.loads(base64.b64decode(padded).decode("utf-8"))
+        return isinstance(decoded, dict) and {"iv", "value", "mac"}.issubset(decoded.keys())
+    except Exception:
+        return False
+
+
 def _parse_cookie_dict(cookie_header: str) -> dict[str, str]:
     cookies: dict[str, str] = {}
     for part in cookie_header.split(";"):
@@ -213,11 +227,22 @@ class PixiesetClient:
         if self._settings.api_token:
             headers["Authorization"] = f"Bearer {self._settings.api_token}"
         if method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+            origin = _origin_from_api_url(self._base_url(surface))
             headers["Content-Type"] = "application/json"
-            csrf = self._csrf_token or _extract_xsrf_from_cookie(cookie)
-            if csrf:
-                headers["X-CSRF-Token"] = csrf
-                headers["X-XSRF-TOKEN"] = csrf
+            headers["Origin"] = origin
+            headers["Referer"] = f"{origin}/"
+
+            # Laravel checks X-CSRF-TOKEN (plaintext) BEFORE X-XSRF-TOKEN (encrypted cookie).
+            # Sending an encrypted XSRF-TOKEN cookie value in X-CSRF-TOKEN causes HTTP 419.
+            if self._csrf_token:
+                if _is_laravel_encrypted_token(self._csrf_token):
+                    headers["X-XSRF-TOKEN"] = unquote(self._csrf_token)
+                else:
+                    headers["X-CSRF-Token"] = self._csrf_token
+            else:
+                xsrf = _extract_xsrf_from_cookie(cookie)
+                if xsrf:
+                    headers["X-XSRF-TOKEN"] = xsrf
         return headers
 
     async def _attempt_login(self, surface: ApiSurface) -> bool:
@@ -242,8 +267,10 @@ class PixiesetClient:
                     headers["Cookie"] = _format_cookie_dict(merged_cookies)
                 csrf = self._csrf_token or _extract_xsrf_from_cookie(headers.get("Cookie", ""))
                 if csrf:
-                    headers["X-CSRF-Token"] = csrf
-                    headers["X-XSRF-TOKEN"] = csrf
+                    if _is_laravel_encrypted_token(csrf) or not self._csrf_token:
+                        headers["X-XSRF-TOKEN"] = unquote(csrf)
+                    else:
+                        headers["X-CSRF-Token"] = csrf
 
                 response = await self._client.post(
                     login_url,

@@ -72,6 +72,9 @@ def test_id_and_parameter_validators():
 
 
 async def test_client_sends_cookies_and_auto_xsrf_on_writes():
+    import base64
+    import json
+
     captured: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -86,17 +89,54 @@ async def test_client_sends_cookies_and_auto_xsrf_on_writes():
         assert res_get == {"data": {"id": "cl_1234567890"}}
         assert captured[0].headers["cookie"] == "session_id=studio123; XSRF-TOKEN=csrf%2Btoken%3D1"
         assert "x-csrf-token" not in captured[0].headers
+        assert "x-xsrf-token" not in captured[0].headers
         assert "types" not in str(captured[0].url)
 
+        # Auto-extracted XSRF-TOKEN cookie must send ONLY X-XSRF-TOKEN (never X-CSRF-Token).
         await client.request("studio", "POST", "/clients/", json_body={"first_name": "Ada"})
-        assert captured[1].headers["x-csrf-token"] == "csrf+token=1"
         assert captured[1].headers["x-xsrf-token"] == "csrf+token=1"
+        assert "x-csrf-token" not in captured[1].headers
+        assert captured[1].headers["origin"] == "https://studio.pixieset.com"
+        assert captured[1].headers["referer"] == "https://studio.pixieset.com/"
 
         await client.request("gallery", "GET", "/collections/90516387")
         assert captured[2].url.host == "galleries.pixieset.com"
         assert captured[2].headers["cookie"] == "session_id=gallery456"
     finally:
         await client.aclose()
+
+    # Plaintext PIXIESET_CSRF_TOKEN sends ONLY X-CSRF-Token.
+    plain_captured: list[httpx.Request] = []
+    plain_client = PixiesetClient(
+        _settings(csrf_token="plain40charcsrftokenvalue1234567890123456"),
+        transport=httpx.MockTransport(
+            lambda req: (plain_captured.append(req), httpx.Response(200, json={"ok": True}))[1]
+        ),
+    )
+    try:
+        await plain_client.request("studio", "POST", "/clients/", json_body={"first_name": "Ada"})
+        assert plain_captured[0].headers["x-csrf-token"] == "plain40charcsrftokenvalue1234567890123456"
+        assert "x-xsrf-token" not in plain_captured[0].headers
+    finally:
+        await plain_client.aclose()
+
+    # Encrypted Laravel XSRF-TOKEN pasted into PIXIESET_CSRF_TOKEN still sends ONLY X-XSRF-TOKEN.
+    enc_payload = base64.b64encode(
+        json.dumps({"iv": "abc", "value": "def", "mac": "ghi"}).encode("utf-8")
+    ).decode("ascii")
+    enc_captured: list[httpx.Request] = []
+    enc_client = PixiesetClient(
+        _settings(csrf_token=enc_payload),
+        transport=httpx.MockTransport(
+            lambda req: (enc_captured.append(req), httpx.Response(200, json={"ok": True}))[1]
+        ),
+    )
+    try:
+        await enc_client.request("studio", "POST", "/clients/", json_body={"first_name": "Ada"})
+        assert enc_captured[0].headers["x-xsrf-token"] == enc_payload
+        assert "x-csrf-token" not in enc_captured[0].headers
+    finally:
+        await enc_client.aclose()
 
 
 async def test_client_reauthenticates_once_on_401_when_login_configured():

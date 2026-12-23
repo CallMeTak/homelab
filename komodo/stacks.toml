@@ -83,7 +83,7 @@ DB_DATA_LOCATION = /mnt/user/appdata/immich-database
 
 [[stack]]
 name = "aiostreams"
-description = "AIOStreams streaming aggregator (Swarm, unRAID)"
+description = "AIOStreams streaming aggregator (Swarm, VPS)"
 tags = ["homelab", "swarm"]
 deploy = false
 [stack.config]

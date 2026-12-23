@@ -1,5 +1,5 @@
-# Swarm stack. Pinned to unRAID (appdata bind mount). No published ports:
-# VPS Caddy reaches aiostreams:3000 on overlay_network.
+# Swarm stack. Pinned to the Oracle VPS (named volume on native ext4 for SQLite).
+# No published ports: VPS Caddy reaches aiostreams:3000 locally on overlay_network.
 services:
   aiostreams:
     image: ghcr.io/viren070/aiostreams:v2.39.2@sha256:372af7fc6d6a9c548bd1af6ae4d91fe86727b86eb2912fa075716d1535394a4d
@@ -59,14 +59,15 @@ services:
       DISABLE_SELF_SCRAPING: "true"
       DISABLE_RATE_LIMITS: "false"
     volumes:
-      - /mnt/user/appdata/aiostreams:/app/data
+      # Named volume so db.sqlite stays on native VPS ext4 (no cross-node tunnel or FUSE).
+      - aiostreams-data:/app/data
     networks:
       - overlay_network
     deploy:
       replicas: 1
       placement:
         constraints:
-          - node.labels.storage == true
+          - node.labels.vps == true
       restart_policy:
         condition: any
       labels:
@@ -77,6 +78,9 @@ services:
         order: stop-first
         parallelism: 1
         failure_action: rollback
+
+volumes:
+  aiostreams-data:
 
 networks:
   overlay_network:

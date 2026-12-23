@@ -7,7 +7,7 @@ Sources are the repo-managed compose files:
 Variable defaults in image references are resolved (${VAR:-default}); variables
 without a default are skipped because their values live in host/Komodo env.
 Architecture follows the stack placement:
-  - hermes + homepage apps and gateway run on the ARM64 VPS -> linux/arm64
+  - aiostreams, hermes, homepage, pixieset-mcp, and gateway run on the ARM64 VPS -> linux/arm64
   - other apps run on the x86_64 unRAID node -> linux/amd64
 """
 import glob
@@ -24,7 +24,8 @@ def arch_for(path: str) -> str:
     if path.startswith("gateway/"):
         return "linux/arm64"
     if (
-        path.startswith("apps/hermes/")
+        path.startswith("apps/aiostreams/")
+        or path.startswith("apps/hermes/")
         or path.startswith("apps/homepage/")
         or path.startswith("apps/pixieset-mcp/")
     ):

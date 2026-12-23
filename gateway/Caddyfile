@@ -62,11 +62,6 @@
 # a reachable IP; otherwise requests get a 502 while Caddy keeps running.
 # ============================================================================
 
-aiostreams.callmetak.com {
-	import cloudflare_dns
-	reverse_proxy aiostreams:3000
-}
-
 activepieces.callmetak.com {
 	import cloudflare_dns
 	reverse_proxy activepieces:80

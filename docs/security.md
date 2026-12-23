@@ -55,8 +55,15 @@ on relevant pushes, and manual `workflow_dispatch`).
 - `aquasecurity/setup-trivy` installs pinned Trivy `v0.77.0`; each image is
   scanned remotely for its platform.
 - Per image artifact `security-<id>` (90 days): CycloneDX SBOM
-  (`*.cdx.json`) and a HIGH/CRITICAL, fixed-only vulnerability table
-  (`*.vuln.txt`).
+  (`*.cdx.json`) and a HIGH/CRITICAL, fixed-only vulnerability JSON
+  (`*.vuln.json`).
+- Consolidated report: the `report` job downloads all scan artifacts and runs
+  `scripts/security-summarize.py`, then publishes:
+  - `reports/security-report.md` and `reports/security-report.json` on the
+    `security-reports` branch (stable public link:
+    `https://github.com/CallMeTak/homelab/blob/security-reports/reports/security-report.md`)
+  - the same Markdown in the workflow run summary
+  - a `security-report` workflow artifact (90 days)
 - Report-only for now (workflow stays green with findings); triage findings by
   updating the image pin in a PR. Add a `.trivyignore` entry only with a date
   and reason once that process is needed.

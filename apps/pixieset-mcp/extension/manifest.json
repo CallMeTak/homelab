@@ -1,15 +1,14 @@
 {
   "manifest_version": 3,
   "name": "Pixieset MCP Session Sync",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Sync Pixieset Studio and Gallery HttpOnly session cookies and CSRF tokens to your self-hosted pixieset-mcp server in one click.",
   "permissions": [
     "cookies",
     "storage"
   ],
   "host_permissions": [
-    "https://studio.pixieset.com/*",
-    "https://galleries.pixieset.com/*",
+    "https://*.pixieset.com/*",
     "https://pixieset-mcp.callmetak.com/*"
   ],
   "action": {

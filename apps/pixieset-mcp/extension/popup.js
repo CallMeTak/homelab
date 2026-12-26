@@ -23,6 +23,52 @@ function formatCookies(cookies) {
     .join("; ");
 }
 
+function matchesHost(cookieDomain, targetHost) {
+  const d = (cookieDomain || "").toLowerCase().replace(/^\./, "");
+  const h = targetHost.toLowerCase();
+  return h === d || h.endsWith(`.${d}`);
+}
+
+async function collectPixiesetCookies() {
+  const stores = await chrome.cookies.getAllCookieStores();
+  const storeIds = stores.length ? stores.map((s) => s.id) : [undefined];
+
+  const studioList = [];
+  const galleryList = [];
+  const allFound = [];
+
+  for (const storeId of storeIds) {
+    const baseQuery = storeId ? { storeId } : {};
+    const [byStudioUrl, byGalleryUrl, byDomain] = await Promise.all([
+      chrome.cookies.getAll({ ...baseQuery, url: "https://studio.pixieset.com/" }),
+      chrome.cookies.getAll({ ...baseQuery, url: "https://galleries.pixieset.com/" }),
+      chrome.cookies.getAll({ ...baseQuery, domain: "pixieset.com" }),
+    ]);
+
+    studioList.push(...byStudioUrl);
+    galleryList.push(...byGalleryUrl);
+    allFound.push(...byStudioUrl, ...byGalleryUrl, ...byDomain);
+
+    for (const c of byDomain) {
+      if (matchesHost(c.domain, "studio.pixieset.com")) {
+        studioList.push(c);
+      }
+      if (matchesHost(c.domain, "galleries.pixieset.com")) {
+        galleryList.push(c);
+      }
+    }
+  }
+
+  return {
+    studio_cookie: formatCookies(studioList),
+    gallery_cookie: formatCookies(galleryList),
+    studioCount: studioList.length,
+    galleryCount: galleryList.length,
+    totalFound: allFound.length,
+    storeCount: storeIds.length,
+  };
+}
+
 async function fetchMetaCsrf(url) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4000);
@@ -68,15 +114,22 @@ btnSync.addEventListener("click", async () => {
     }
 
     setStatus("Reading Studio and Gallery cookies...");
-    const [studioCookies, galleryCookies] = await Promise.all([
-      chrome.cookies.getAll({ url: "https://studio.pixieset.com" }),
-      chrome.cookies.getAll({ url: "https://galleries.pixieset.com" }),
-    ]);
+    const {
+      studio_cookie,
+      gallery_cookie,
+      totalFound,
+      storeCount,
+    } = await collectPixiesetCookies();
 
-    const studio_cookie = formatCookies(studioCookies);
-    const gallery_cookie = formatCookies(galleryCookies);
     if (!studio_cookie && !gallery_cookie) {
-      setStatus("No Pixieset cookies found. Open Studio and Gallery and sign in first.", "err");
+      setStatus(
+        `No Pixieset cookies found (checked ${storeCount} store(s), total=${totalFound}).\n` +
+          "Check:\n" +
+          "1. You are signed in to studio.pixieset.com in THIS browser profile.\n" +
+          "2. If using Incognito/Private mode, enable 'Allow in Incognito' in extension details.\n" +
+          "3. In extension details -> Site access, allow https://*.pixieset.com/*.",
+        "err"
+      );
       return;
     }
 

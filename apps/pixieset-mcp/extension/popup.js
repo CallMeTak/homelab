@@ -38,14 +38,25 @@ function formatCookies(cookies) {
   };
 }
 
-async function collectCookiesForUrl(targetUrl) {
+async function safeGetAll(query) {
+  try {
+    return await chrome.cookies.getAll({ ...query, partitionKey: {} });
+  } catch {
+    return await chrome.cookies.getAll(query);
+  }
+}
+
+async function collectCookiesForHost(targetHost, targetUrl) {
   const stores = await chrome.cookies.getAllCookieStores();
   const storeIds = stores.length ? stores.map((s) => s.id) : [undefined];
   const collected = [];
   for (const storeId of storeIds) {
-    const query = storeId ? { storeId, url: targetUrl } : { url: targetUrl };
-    const list = await chrome.cookies.getAll(query);
-    collected.push(...list);
+    const base = storeId ? { storeId } : {};
+    const [byUrl, byHost] = await Promise.all([
+      safeGetAll({ ...base, url: targetUrl }),
+      safeGetAll({ ...base, domain: targetHost }),
+    ]);
+    collected.push(...byUrl, ...byHost);
   }
   return formatCookies(collected);
 }
@@ -118,8 +129,8 @@ btnSync.addEventListener("click", async () => {
 
     setStatus("Checking local Pixieset sessions and reading cookies...");
     const [studioRes, galleryRes, localStudioProbe, localGalleryProbe] = await Promise.all([
-      collectCookiesForUrl("https://studio.pixieset.com/api/v1/notifications/all"),
-      collectCookiesForUrl("https://galleries.pixieset.com/api/v1/data/bootstrap"),
+      collectCookiesForHost("studio.pixieset.com", "https://studio.pixieset.com/api/v1/notifications/all"),
+      collectCookiesForHost("galleries.pixieset.com", "https://galleries.pixieset.com/api/v1/data/bootstrap"),
       probeLocalEndpoint("https://studio.pixieset.com/api/v1/notifications/all"),
       probeLocalEndpoint("https://galleries.pixieset.com/api/v1/data/bootstrap"),
     ]);
@@ -162,11 +173,12 @@ btnSync.addEventListener("click", async () => {
 
     const studioTxt = data.studio_authenticated ? "Authenticated" : "Failed";
     const galleryTxt = data.gallery_authenticated ? "Authenticated" : "Failed";
-    const hasStudioSess = studioRes.names.includes("studio_manager_session");
     const kind = data.studio_authenticated && data.gallery_authenticated ? "ok" : (data.ok ? "" : "err");
     setStatus(
-      `Studio: ${studioTxt} (browser: ${localStudioProbe}, cookies: ${studioRes.names.length}, session_cookie: ${hasStudioSess})\n` +
-        `Gallery: ${galleryTxt} (browser: ${localGalleryProbe}, cookies: ${galleryRes.names.length})`,
+      `Studio: ${studioTxt} (browser: ${localStudioProbe})\n` +
+        `Studio cookies (${studioRes.names.length}): ${studioRes.names.join(", ")}\n` +
+        `Gallery: ${galleryTxt} (browser: ${localGalleryProbe})\n` +
+        `Gallery cookies (${galleryRes.names.length}): ${galleryRes.names.join(", ")}`,
       kind
     );
   } catch (err) {

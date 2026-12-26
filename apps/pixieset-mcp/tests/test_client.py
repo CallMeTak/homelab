@@ -45,6 +45,11 @@ def _settings(**overrides) -> Settings:
         "allow_writes": True,
         "timeout_seconds": 10.0,
         "log_level": "WARNING",
+        "session_file": None,
+        "session_admin_password": None,
+        "keepalive_seconds": 0,
+        "browser_executable": "/usr/bin/chromium",
+        "browser_session_ttl": 600,
     }
     base.update(overrides)
     return Settings(**base)

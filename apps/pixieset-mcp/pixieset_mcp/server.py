@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import Any
@@ -12,7 +13,9 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+from starlette.routing import WebSocketRoute
 
+from pixieset_mcp.browser_auth import BrowserAuthManager
 from pixieset_mcp.client import PixiesetClient
 from pixieset_mcp.config import Settings
 from pixieset_mcp.oauth import OAuthBearerMiddleware, OAuthServer
@@ -27,12 +30,32 @@ def create_server(
     """Build the ASGI app, MCPServer, Pixieset client, and OAuth server."""
     client = PixiesetClient(settings, transport=transport)
     oauth = OAuthServer(settings)
+    browser_auth = BrowserAuthManager(settings, client)
+
+    async def _keepalive_loop() -> None:
+        interval = settings.keepalive_seconds
+        try:
+            while True:
+                await asyncio.sleep(interval)
+                await client.keepalive_tick()
+        except asyncio.CancelledError:
+            return
 
     @asynccontextmanager
     async def _lifespan(_server: MCPServer):
+        keepalive_task: asyncio.Task[None] | None = None
+        if settings.keepalive_seconds > 0:
+            keepalive_task = asyncio.create_task(_keepalive_loop())
         try:
             yield
         finally:
+            if keepalive_task is not None:
+                keepalive_task.cancel()
+                try:
+                    await keepalive_task
+                except asyncio.CancelledError:
+                    pass
+            await browser_auth.aclose()
             await client.aclose()
 
     mcp = MCPServer(
@@ -42,7 +65,8 @@ def create_server(
             "contracts, questionnaires, conversations, coupons, templates) and "
             "Pixieset Gallery (collections, galleries, downloads, sharing, favorites). "
             "Monetary values use the smallest currency unit (for example, 5000 = $50.00). "
-            "Use verify_pixieset_auth first if requests return 401."
+            "If requests return 401, call verify_pixieset_auth and provide the session_login_url "
+            "so the user can sign in to refresh the Pixieset session."
         ),
         lifespan=_lifespan,
         log_level=settings.log_level if settings.log_level in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL") else "WARNING",
@@ -84,6 +108,34 @@ def create_server(
     async def oauth_revoke(request: Request) -> Response:
         return await oauth.handle_revoke(request)
 
+    @mcp.custom_route("/session", methods=["GET"])
+    async def session_page(request: Request) -> Response:
+        return await browser_auth.handle_page(request)
+
+    @mcp.custom_route("/session/login", methods=["POST"])
+    async def session_login(request: Request) -> Response:
+        return await browser_auth.handle_login(request)
+
+    @mcp.custom_route("/session/logout", methods=["POST"])
+    async def session_logout(request: Request) -> Response:
+        return await browser_auth.handle_logout(request)
+
+    @mcp.custom_route("/session/status", methods=["GET"])
+    async def session_status(request: Request) -> Response:
+        return await browser_auth.handle_status(request)
+
+    @mcp.custom_route("/session/start", methods=["POST"])
+    async def session_start(request: Request) -> Response:
+        return await browser_auth.handle_start(request)
+
+    @mcp.custom_route("/session/stop", methods=["POST"])
+    async def session_stop(request: Request) -> Response:
+        return await browser_auth.handle_stop(request)
+
+    @mcp.custom_route("/session/capture", methods=["POST"])
+    async def session_capture(request: Request) -> Response:
+        return await browser_auth.handle_capture(request)
+
     transport_security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
         allowed_hosts=list(settings.allowed_hosts),
@@ -97,6 +149,7 @@ def create_server(
         transport_security=transport_security,
         host=settings.mcp_host,
     )
+    starlette_app.routes.append(WebSocketRoute("/session/ws", endpoint=browser_auth.handle_ws))
     app = OAuthBearerMiddleware(starlette_app, oauth, settings)
     return app, mcp, client, oauth
 

@@ -7,12 +7,14 @@ import base64
 import json
 import logging
 import re
+import time
 from typing import Any, Literal
 from urllib.parse import quote, unquote, urlparse
 
 import httpx
 
 from pixieset_mcp.config import Settings
+from pixieset_mcp.session_store import EncryptedSessionStore
 
 LOG = logging.getLogger("pixieset-mcp.client")
 
@@ -187,14 +189,27 @@ class PixiesetClient:
         settings: Settings,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
+        session_store: EncryptedSessionStore | None = None,
     ) -> None:
         self._settings = settings
         self._transport = transport
+        self._store = session_store or EncryptedSessionStore(
+            settings.session_file, settings.token_signing_key
+        )
+        stored = self._store.load()
+        studio_cookie = (stored.studio_cookie if stored and stored.studio_cookie else "") or settings.studio_cookie
+        gallery_cookie = (stored.gallery_cookie if stored and stored.gallery_cookie else "") or settings.gallery_cookie
         self._cookies: dict[ApiSurface, str] = {
-            "studio": settings.studio_cookie,
-            "gallery": settings.gallery_cookie,
+            "studio": studio_cookie,
+            "gallery": gallery_cookie,
         }
         self._csrf_token = settings.csrf_token
+        self._cookies_updated_at = stored.updated_at if stored else 0.0
+        self._last_keepalive_at = 0.0
+        self._last_surface_ok: dict[ApiSurface, bool | None] = {
+            "studio": None,
+            "gallery": None,
+        }
         self._reauth_lock = asyncio.Lock()
         self._client = httpx.AsyncClient(
             timeout=httpx.Timeout(settings.timeout_seconds, connect=min(5.0, settings.timeout_seconds)),
@@ -202,6 +217,76 @@ class PixiesetClient:
             trust_env=False,
             transport=transport,
         )
+
+    def _persist_cookies(self) -> None:
+        try:
+            saved = self._store.save(
+                studio_cookie=self._cookies["studio"],
+                gallery_cookie=self._cookies["gallery"],
+            )
+            self._cookies_updated_at = saved.updated_at
+        except OSError:
+            LOG.warning("Failed to persist encrypted Pixieset session store.")
+
+    def update_cookies(
+        self,
+        *,
+        studio_cookie: str | None = None,
+        gallery_cookie: str | None = None,
+    ) -> None:
+        """Hot-reload Studio and/or Gallery cookies in memory and persist encrypted."""
+        changed = False
+        if studio_cookie is not None:
+            cleaned = studio_cookie.strip()
+            if cleaned:
+                self._cookies["studio"] = cleaned
+                changed = True
+        if gallery_cookie is not None:
+            cleaned = gallery_cookie.strip()
+            if cleaned:
+                self._cookies["gallery"] = cleaned
+                changed = True
+        if changed:
+            self._persist_cookies()
+
+    def get_session_summary(self) -> dict[str, Any]:
+        """Return non-secret status metadata about configured Pixieset sessions."""
+        return {
+            "has_studio_cookie": bool(self._cookies["studio"]),
+            "has_gallery_cookie": bool(self._cookies["gallery"]),
+            "studio_ok": self._last_surface_ok["studio"],
+            "gallery_ok": self._last_surface_ok["gallery"],
+            "cookies_updated_at": self._cookies_updated_at or None,
+            "last_keepalive_at": self._last_keepalive_at or None,
+            "persistent_store_enabled": self._store.enabled,
+            "keepalive_seconds": self._settings.keepalive_seconds,
+        }
+
+    async def keepalive_tick(self) -> dict[str, bool | None]:
+        """Ping active Pixieset surfaces to keep sliding sessions alive and save rotated cookies."""
+        results: dict[str, bool | None] = {"studio": None, "gallery": None}
+        checks: tuple[tuple[ApiSurface, str], ...] = (
+            ("studio", "/notifications/all"),
+            ("gallery", "/data/bootstrap"),
+        )
+        for surface, endpoint in checks:
+            if not self._cookies[surface] and not self._settings.api_token:
+                self._last_surface_ok[surface] = None
+                continue
+            try:
+                await self.request(surface, "GET", endpoint)
+                self._last_surface_ok[surface] = True
+                results[surface] = True
+            except PixiesetError as exc:
+                self._last_surface_ok[surface] = False
+                results[surface] = False
+                LOG.warning(
+                    "Pixieset %s keep-alive failed (%s).",
+                    surface,
+                    exc.code,
+                )
+        self._last_keepalive_at = time.time()
+        return results
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -314,9 +399,8 @@ class PixiesetClient:
         if not self._has_credentials(surface):
             raise PixiesetError(
                 (
-                    f"Pixieset {surface} credentials are not configured. "
-                    "Set PIXIESET_COOKIE (or PIXIESET_STUDIO_COOKIE / PIXIESET_GALLERY_COOKIE) "
-                    "or PIXIESET_EMAIL and PIXIESET_PASSWORD."
+                    f"Pixieset {surface} session is not configured. "
+                    f"Sign in at {self._settings.session_login_url} to establish a session."
                 ),
                 status_code=401,
                 code="authentication_not_configured",
@@ -361,12 +445,17 @@ class PixiesetClient:
                     code="upstream_network_error",
                 ) from exc
 
-            # Merge any refreshed Set-Cookie headers from Pixieset.
+            # Merge any refreshed Set-Cookie headers from Pixieset and persist.
             if response.cookies:
                 existing = _parse_cookie_dict(self._cookies[surface])
+                updated = False
                 for k, v in response.cookies.items():
-                    existing[k] = v
-                self._cookies[surface] = _format_cookie_dict(existing)
+                    if existing.get(k) != v:
+                        existing[k] = v
+                        updated = True
+                if updated:
+                    self._cookies[surface] = _format_cookie_dict(existing)
+                    self._persist_cookies()
 
             if response.status_code == 401 and not reauthenticated:
                 reauthenticated = True
@@ -381,10 +470,10 @@ class PixiesetClient:
 
         raise PixiesetError("Pixieset request failed after retries.", code="upstream_error")
 
-    @staticmethod
-    def _parse_response(response: httpx.Response, surface: ApiSurface) -> Any:
+    def _parse_response(self, response: httpx.Response, surface: ApiSurface) -> Any:
         status = response.status_code
         if status == 204:
+            self._last_surface_ok[surface] = True
             return {"ok": True, "status_code": 204}
 
         content_type = response.headers.get("content-type", "").lower()
@@ -398,6 +487,7 @@ class PixiesetClient:
             body = {"raw_text": response.text[:1000]}
 
         if 200 <= status < 300:
+            self._last_surface_ok[surface] = True
             return body
 
         message = f"Pixieset {surface} API returned HTTP {status}."
@@ -421,10 +511,11 @@ class PixiesetClient:
                     details = body["details"]
 
         if status == 401:
+            self._last_surface_ok[surface] = False
             code = "authentication_required"
             message = (
                 f"Pixieset {surface} session expired or invalid (HTTP 401). "
-                "Refresh your Pixieset session cookie or check credentials."
+                f"Sign in at {self._settings.session_login_url} to refresh your session."
             )
         elif status == 403:
             code = "forbidden"

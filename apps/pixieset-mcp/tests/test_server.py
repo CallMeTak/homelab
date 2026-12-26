@@ -39,6 +39,11 @@ def _settings() -> Settings:
         allow_writes=True,
         timeout_seconds=10.0,
         log_level="WARNING",
+        session_file=None,
+        session_admin_password="admin-passphrase",
+        keepalive_seconds=0,
+        browser_executable="/usr/bin/chromium",
+        browser_session_ttl=600,
     )
 
 

@@ -1,6 +1,8 @@
 # Pixieset MCP server (Swarm, pinned to the Oracle VPS).
 # Public entry: pixieset-mcp.callmetak.com -> pixieset-mcp:3000 via caddy.* labels.
 # Protected by self-contained OAuth 2.1 (Client ID + Client Secret) for Gemini app.
+# Interactive Pixieset sign-in UI lives at /session (passphrase-gated, on-demand Chromium)
+# and persists encrypted cookies to the pixieset-mcp-data volume with 30-min keep-alive.
 services:
   pixieset-mcp:
     image: ${PIXIESET_MCP_IMAGE:?set in Komodo stack env}
@@ -9,6 +11,8 @@ services:
       - ALL
     tmpfs:
       - /tmp
+    volumes:
+      - pixieset-mcp-data:/data
     environment:
       TZ: ${TZ:-America/New_York}
       MCP_HOST: 0.0.0.0
@@ -18,8 +22,12 @@ services:
       MCP_OAUTH_CLIENT_SECRET: ${MCP_OAUTH_CLIENT_SECRET:?set in Komodo stack env}
       MCP_TOKEN_SIGNING_SECRET: ${MCP_TOKEN_SIGNING_SECRET:-}
       MCP_OAUTH_APPROVAL_PASSWORD: ${MCP_OAUTH_APPROVAL_PASSWORD:-}
+      MCP_SESSION_ADMIN_PASSWORD: ${MCP_SESSION_ADMIN_PASSWORD:-}
       MCP_OAUTH_ALLOWED_REDIRECT_URIS: ${MCP_OAUTH_ALLOWED_REDIRECT_URIS:-}
       MCP_OAUTH_REQUIRE_PKCE: ${MCP_OAUTH_REQUIRE_PKCE:-false}
+      PIXIESET_SESSION_FILE: ${PIXIESET_SESSION_FILE:-/data/session.enc}
+      PIXIESET_KEEPALIVE_SECONDS: ${PIXIESET_KEEPALIVE_SECONDS:-1800}
+      PIXIESET_BROWSER_SESSION_TTL: ${PIXIESET_BROWSER_SESSION_TTL:-600}
       PIXIESET_COOKIE: ${PIXIESET_COOKIE:-}
       PIXIESET_STUDIO_COOKIE: ${PIXIESET_STUDIO_COOKIE:-}
       PIXIESET_GALLERY_COOKIE: ${PIXIESET_GALLERY_COOKIE:-}
@@ -51,6 +59,9 @@ services:
       restart_policy:
         condition: any
         delay: 5s
+      resources:
+        limits:
+          memory: 1536M
       labels:
         - caddy=pixieset-mcp.callmetak.com
         - caddy.tls.dns=cloudflare {env.CF_DNS_API_TOKEN}
@@ -59,6 +70,9 @@ services:
         order: stop-first
         parallelism: 1
         failure_action: rollback
+
+volumes:
+  pixieset-mcp-data:
 
 networks:
   overlay_network:

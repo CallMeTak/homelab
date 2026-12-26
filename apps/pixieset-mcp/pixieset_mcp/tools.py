@@ -88,13 +88,17 @@ def register_tools(mcp: MCPServer, client: PixiesetClient, *, allow_writes: bool
         except PixiesetError as exc:
             gallery_error = exc.to_dict()
 
-        return {
+        result: dict[str, Any] = {
             "studio_authenticated": studio_ok,
             "gallery_authenticated": gallery_ok,
             "studio_error": studio_error,
             "gallery_error": gallery_error,
             "writes_enabled": allow_writes,
+            "session": client.get_session_summary(),
         }
+        if not (studio_ok and gallery_ok):
+            result["session_login_url"] = client._settings.session_login_url
+        return result
 
     @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
     async def get_studio_notifications() -> dict[str, Any]:

@@ -120,10 +120,19 @@ class Settings:
     allow_writes: bool
     timeout_seconds: float
     log_level: str
+    session_file: str | None
+    session_admin_password: str | None
+    keepalive_seconds: int
+    browser_executable: str
+    browser_session_ttl: int
 
     @property
     def resource_url(self) -> str:
         return f"{self.public_url}/mcp"
+
+    @property
+    def session_login_url(self) -> str:
+        return f"{self.public_url}/session"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -208,4 +217,17 @@ class Settings:
             allow_writes=_env_bool("PIXIESET_ALLOW_WRITES", True),
             timeout_seconds=_env_float("PIXIESET_TIMEOUT_SECONDS", 20.0, minimum=1.0, maximum=120.0),
             log_level=os.environ.get("LOG_LEVEL", "WARNING").strip().upper() or "WARNING",
+            session_file=os.environ.get("PIXIESET_SESSION_FILE", "").strip() or None,
+            session_admin_password=(
+                os.environ.get("MCP_SESSION_ADMIN_PASSWORD", "").strip()
+                or approval_password
+            ),
+            keepalive_seconds=_env_int(
+                "PIXIESET_KEEPALIVE_SECONDS", 1800, minimum=0, maximum=86400
+            ),
+            browser_executable=os.environ.get("PIXIESET_BROWSER_EXECUTABLE", "/usr/bin/chromium").strip()
+            or "/usr/bin/chromium",
+            browser_session_ttl=_env_int(
+                "PIXIESET_BROWSER_SESSION_TTL", 600, minimum=60, maximum=1800
+            ),
         )

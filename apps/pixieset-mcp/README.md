@@ -10,6 +10,7 @@ Self-hosted Model Context Protocol (MCP) server for the unofficial Pixieset Stud
 - `GET /oauth/authorize` and `POST /oauth/authorize` — OAuth 2.1 Authorization Code + PKCE (`S256`) approval screen
 - `POST /oauth/token` — Token endpoint (`authorization_code`, `refresh_token`, and `client_credentials` with `client_secret_basic` or `client_secret_post`)
 - `POST /oauth/revoke` — RFC 7009 token revocation endpoint
+- `GET /session` — Passphrase-protected interactive Pixieset sign-in page (launches Chromium on demand, streams a live interactive canvas over `/session/ws`, captures Studio and Gallery cookies into an encrypted volume, and closes Chromium)
 - `GET /health` — Unauthenticated health probe (`{"status":"ok"}`)
 
 Access tokens and refresh tokens are signed with HMAC-SHA256 using `MCP_TOKEN_SIGNING_SECRET` (or a key derived from `MCP_OAUTH_CLIENT_SECRET`), so active Gemini sessions survive container restarts.
@@ -25,7 +26,11 @@ Configure secrets as secret Komodo Variables (never commit real values to Git):
 | `MCP_OAUTH_CLIENT_ID` | Yes | — | Pre-registered OAuth 2.1 Client ID entered in the Gemini app |
 | `MCP_OAUTH_CLIENT_SECRET` | Yes | — | Pre-registered OAuth 2.1 Client Secret entered in the Gemini app (`openssl rand -hex 32`) |
 | `MCP_TOKEN_SIGNING_SECRET` | No | Derived | Optional dedicated HMAC key (`openssl rand -hex 32`) for signing access and refresh tokens |
-| `MCP_OAUTH_APPROVAL_PASSWORD` | No | — | Optional passphrase required on `/oauth/authorize` before issuing an authorization code |
+| `MCP_OAUTH_APPROVAL_PASSWORD` | Yes for `/session` | — | Passphrase required on `/oauth/authorize` and (by default) on `/session` |
+| `MCP_SESSION_ADMIN_PASSWORD` | No | `MCP_OAUTH_APPROVAL_PASSWORD` | Optional separate passphrase for `/session` |
+| `PIXIESET_SESSION_FILE` | No | `/data/session.enc` | Path for the Fernet-encrypted persistent cookie store |
+| `PIXIESET_KEEPALIVE_SECONDS` | No | `1800` | Keep-alive interval in seconds (`0` disables keep-alive) |
+| `PIXIESET_BROWSER_SESSION_TTL` | No | `600` | Inactivity timeout in seconds before on-demand Chromium closes |
 | `MCP_OAUTH_ALLOWED_REDIRECT_URIS` | No | Google + loopback | Comma-separated exact redirect URIs or safe `/*` / `:*` patterns |
 | `MCP_OAUTH_REQUIRE_PKCE` | No | `false` | Set to `true` to require PKCE (`S256`) on all authorization requests |
 | `PIXIESET_COOKIE` | Recommended | — | Shared Pixieset browser session cookie header for Studio and Gallery APIs |
@@ -35,15 +40,14 @@ Configure secrets as secret Komodo Variables (never commit real values to Git):
 | `PIXIESET_EMAIL` / `PIXIESET_PASSWORD` | No | — | Optional web login credentials for automatic re-authentication on HTTP 401 (only works if Pixieset 2FA is not triggered) |
 | `PIXIESET_ALLOW_WRITES` | No | `true` | Set to `false` to disable registration of all write and delete tools |
 
-## Obtain Pixieset Session Cookies
+## Sign In to Pixieset (No Manual Cookie Copy)
 
-Pixieset does not provide official API keys or OAuth tokens. Both APIs use web session cookies:
-
-1. Sign in to `https://studio.pixieset.com/login` (and `https://galleries.pixieset.com/login` if your Gallery session uses a separate cookie).
-2. Open browser DevTools -> Network tab and select any request to `/api/v1/...`.
-3. Copy the `Cookie` request header value into the `PIXIESET_STUDIO_COOKIE` (or `PIXIESET_COOKIE`) Komodo secret variable.
-4. If the request includes `X-CSRF-Token`, copy it into `PIXIESET_CSRF_TOKEN`. Otherwise the server reads `XSRF-TOKEN` from the cookie automatically.
-5. Call the `verify_pixieset_auth` tool to confirm Studio and Gallery authentication. Refresh the cookie in Komodo if Pixieset returns HTTP 401.
+1. Open `https://pixieset-mcp.callmetak.com/session` on your desktop or phone.
+2. Enter your `MCP_OAUTH_APPROVAL_PASSWORD` (or `MCP_SESSION_ADMIN_PASSWORD`).
+3. Click **Start Pixieset Sign-In**. The server starts Chromium on demand and opens `studio.pixieset.com/login` (which redirects to `accounts.pixieset.com`).
+4. Sign in to Pixieset on the live screen (use the text box above the screen on mobile for email, password, or 2FA codes).
+5. Once Studio finishes loading, the server automatically completes Gallery SSO, captures both Studio and Gallery cookies, encrypts and saves them to `/data/session.enc`, hot-reloads the MCP client, and closes Chromium.
+6. The background keep-alive task pings Pixieset every 30 minutes and saves rotated cookies to `/data/session.enc`. If Pixieset ever expires the session, MCP tool errors include the `https://pixieset-mcp.callmetak.com/session` link so you can sign in again with zero Komodo edits.
 
 ## Connect From the Gemini App
 

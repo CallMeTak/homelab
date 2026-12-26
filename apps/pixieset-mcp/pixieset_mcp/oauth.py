@@ -766,6 +766,13 @@ class OAuthBearerMiddleware:
             "/oauth/authorize",
             "/oauth/token",
             "/oauth/revoke",
+            "/session",
+            "/session/login",
+            "/session/logout",
+            "/session/status",
+            "/session/start",
+            "/session/stop",
+            "/session/capture",
         }
     )
 

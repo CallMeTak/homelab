@@ -138,16 +138,27 @@ def validate_timezone(value: str) -> str:
     return cleaned
 
 
-def _extract_xsrf_from_cookie(cookie_header: str) -> str:
-    """Extract XSRF-TOKEN or CSRF cookie value from a Cookie header if present."""
+def _extract_xsrf_from_cookie(cookie_header: str, surface: ApiSurface = "studio") -> str:
+    """Extract the surface-appropriate XSRF/CSRF cookie value from a Cookie header."""
     if not cookie_header:
         return ""
+    parsed: dict[str, str] = {}
     for part in cookie_header.split(";"):
         name, sep, val = part.strip().partition("=")
         if not sep:
             continue
-        if name.upper() in ("XSRF-TOKEN", "CSRF-TOKEN", "CSRFTOKEN"):
-            return unquote(val.strip())
+        parsed[name.upper()] = unquote(val.strip())
+
+    # Pixieset Gallery uses GD-XSRF-TOKEN on .galleries.pixieset.com to avoid
+    # colliding with Studio's XSRF-TOKEN on .pixieset.com.
+    candidates = (
+        ("GD-XSRF-TOKEN", "XSRF-TOKEN", "CSRF-TOKEN", "CSRFTOKEN")
+        if surface == "gallery"
+        else ("XSRF-TOKEN", "CSRF-TOKEN", "CSRFTOKEN")
+    )
+    for key in candidates:
+        if parsed.get(key):
+            return parsed[key]
     return ""
 
 
@@ -337,7 +348,7 @@ class PixiesetClient:
             # Per-surface CSRF handling (Studio and Gallery use separate CSRF tokens).
             # Laravel checks X-CSRF-Token (plaintext) BEFORE X-XSRF-TOKEN (encrypted cookie).
             explicit_csrf = self._explicit_csrf_tokens[surface]
-            xsrf_cookie = _extract_xsrf_from_cookie(cookie)
+            xsrf_cookie = _extract_xsrf_from_cookie(cookie, surface)
             captured_csrf = self._captured_csrf_tokens[surface]
 
             if explicit_csrf:
@@ -375,7 +386,7 @@ class PixiesetClient:
                 if merged_cookies:
                     headers["Cookie"] = _format_cookie_dict(merged_cookies)
                 explicit_csrf = self._explicit_csrf_tokens[surface]
-                xsrf_cookie = _extract_xsrf_from_cookie(headers.get("Cookie", ""))
+                xsrf_cookie = _extract_xsrf_from_cookie(headers.get("Cookie", ""), surface)
                 if explicit_csrf:
                     if _is_laravel_encrypted_token(explicit_csrf):
                         headers["X-XSRF-TOKEN"] = unquote(explicit_csrf)

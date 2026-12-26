@@ -182,14 +182,11 @@ btnSync.addEventListener("click", async () => {
       return;
     }
 
-    const studioTxt = data.studio_authenticated ? "Authenticated" : "Failed";
-    const galleryTxt = data.gallery_authenticated ? "Authenticated" : "Failed";
+    const studioTxt = data.studio_authenticated ? "Authenticated" : `Failed (browser: ${localStudioProbe})`;
+    const galleryTxt = data.gallery_authenticated ? "Authenticated" : `Failed (browser: ${localGalleryProbe})`;
     const kind = data.studio_authenticated && data.gallery_authenticated ? "ok" : (data.ok ? "" : "err");
     setStatus(
-      `Studio: ${studioTxt} (browser: ${localStudioProbe})\n` +
-        `Studio (${studioRes.labels.length}): ${studioRes.labels.join(", ")}\n` +
-        `Gallery: ${galleryTxt} (browser: ${localGalleryProbe})\n` +
-        `Gallery (${galleryRes.labels.length}): ${galleryRes.labels.join(", ")}`,
+      `Synced to encrypted store.\nStudio: ${studioTxt}\nGallery: ${galleryTxt}`,
       kind
     );
   } catch (err) {

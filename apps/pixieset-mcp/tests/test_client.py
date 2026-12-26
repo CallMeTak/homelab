@@ -37,7 +37,7 @@ def _settings(**overrides) -> Settings:
         "studio_base_url": "https://studio.pixieset.com/api/v1",
         "gallery_base_url": "https://galleries.pixieset.com/api/v1",
         "studio_cookie": "session_id=studio123; XSRF-TOKEN=csrf%2Btoken%3D1",
-        "gallery_cookie": "session_id=gallery456; XSRF-TOKEN=gallery%2Bxsrf%3D2",
+        "gallery_cookie": "session_id=gallery456; XSRF-TOKEN=studio-shared; GD-XSRF-TOKEN=gallery%2Bxsrf%3D2",
         "studio_csrf_token": "",
         "gallery_csrf_token": "",
         "api_token": "",
@@ -105,9 +105,12 @@ async def test_client_sends_cookies_and_auto_xsrf_on_writes():
 
         await client.request("gallery", "GET", "/collections/90516387")
         assert captured[2].url.host == "galleries.pixieset.com"
-        assert captured[2].headers["cookie"] == "session_id=gallery456; XSRF-TOKEN=gallery%2Bxsrf%3D2"
+        assert (
+            captured[2].headers["cookie"]
+            == "session_id=gallery456; XSRF-TOKEN=studio-shared; GD-XSRF-TOKEN=gallery%2Bxsrf%3D2"
+        )
 
-        # Gallery writes use Gallery's own XSRF-TOKEN, independent from Studio.
+        # Gallery writes prefer GD-XSRF-TOKEN over Studio's .pixieset.com XSRF-TOKEN.
         await client.request("gallery", "PUT", "/collections/90516387", json_body={"name": "Wed"})
         assert captured[3].headers["x-xsrf-token"] == "gallery+xsrf=2"
         assert "x-csrf-token" not in captured[3].headers

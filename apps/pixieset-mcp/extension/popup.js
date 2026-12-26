@@ -11,6 +11,12 @@ function setStatus(text, kind = "") {
   statusEl.className = kind ? `status ${kind}` : "status";
 }
 
+function matchesHost(cookieDomain, targetHost) {
+  const d = (cookieDomain || "").toLowerCase().replace(/^\./, "");
+  const h = targetHost.toLowerCase();
+  return h === d || h.endsWith(`.${d}`);
+}
+
 function sortMostSpecificFirst(cookies) {
   return [...cookies].sort((a, b) => {
     const aHostOnly = a.hostOnly ? 1 : 0;
@@ -25,40 +31,37 @@ function sortMostSpecificFirst(cookies) {
 
 function formatCookies(cookies) {
   const map = new Map();
+  const labels = [];
   for (const c of sortMostSpecificFirst(cookies)) {
     if (c && c.name && !map.has(c.name)) {
       map.set(c.name, c.value || "");
+      labels.push(`${c.name}@${c.domain}`);
     }
   }
   return {
     header: Array.from(map.entries())
       .map(([k, v]) => `${k}=${v}`)
       .join("; "),
-    names: Array.from(map.keys()),
+    labels,
   };
 }
 
-async function safeGetAll(query) {
-  try {
-    return await chrome.cookies.getAll({ ...query, partitionKey: {} });
-  } catch {
-    return await chrome.cookies.getAll(query);
-  }
-}
-
-async function collectCookiesForHost(targetHost, targetUrl) {
+async function getAllVisibleCookies() {
   const stores = await chrome.cookies.getAllCookieStores();
   const storeIds = stores.length ? stores.map((s) => s.id) : [undefined];
-  const collected = [];
+  const all = [];
   for (const storeId of storeIds) {
     const base = storeId ? { storeId } : {};
-    const [byUrl, byHost] = await Promise.all([
-      safeGetAll({ ...base, url: targetUrl }),
-      safeGetAll({ ...base, domain: targetHost }),
-    ]);
-    collected.push(...byUrl, ...byHost);
+    const unpartitioned = await chrome.cookies.getAll(base);
+    all.push(...unpartitioned);
+    try {
+      const partitioned = await chrome.cookies.getAll({ ...base, partitionKey: {} });
+      all.push(...partitioned);
+    } catch {
+      // Older Chromium without partitionKey support
+    }
   }
-  return formatCookies(collected);
+  return all.filter((c) => (c.domain || "").toLowerCase().includes("pixieset.com"));
 }
 
 async function probeLocalEndpoint(url) {
@@ -75,7 +78,8 @@ async function probeLocalEndpoint(url) {
       signal: controller.signal,
     });
     if (res.type === "opaqueredirect") return "302 (login redirect)";
-    return `HTTP ${res.status}`;
+    const ct = (res.headers.get("content-type") || "").split(";")[0];
+    return `HTTP ${res.status} (${ct || "no-ct"})`;
   } catch (err) {
     return `err (${err && err.name ? err.name : "failed"})`;
   } finally {
@@ -127,13 +131,20 @@ btnSync.addEventListener("click", async () => {
       return;
     }
 
-    setStatus("Checking local Pixieset sessions and reading cookies...");
-    const [studioRes, galleryRes, localStudioProbe, localGalleryProbe] = await Promise.all([
-      collectCookiesForHost("studio.pixieset.com", "https://studio.pixieset.com/api/v1/notifications/all"),
-      collectCookiesForHost("galleries.pixieset.com", "https://galleries.pixieset.com/api/v1/data/bootstrap"),
+    setStatus("Probing Studio and Gallery in browser...");
+    const [localStudioProbe, localGalleryProbe] = await Promise.all([
       probeLocalEndpoint("https://studio.pixieset.com/api/v1/notifications/all"),
       probeLocalEndpoint("https://galleries.pixieset.com/api/v1/data/bootstrap"),
     ]);
+
+    setStatus("Reading all Pixieset cookies...");
+    const allPixieset = await getAllVisibleCookies();
+    const studioRes = formatCookies(
+      allPixieset.filter((c) => matchesHost(c.domain, "studio.pixieset.com"))
+    );
+    const galleryRes = formatCookies(
+      allPixieset.filter((c) => matchesHost(c.domain, "galleries.pixieset.com"))
+    );
 
     const studio_cookie = studioRes.header;
     const gallery_cookie = galleryRes.header;
@@ -176,9 +187,9 @@ btnSync.addEventListener("click", async () => {
     const kind = data.studio_authenticated && data.gallery_authenticated ? "ok" : (data.ok ? "" : "err");
     setStatus(
       `Studio: ${studioTxt} (browser: ${localStudioProbe})\n` +
-        `Studio cookies (${studioRes.names.length}): ${studioRes.names.join(", ")}\n` +
+        `Studio (${studioRes.labels.length}): ${studioRes.labels.join(", ")}\n` +
         `Gallery: ${galleryTxt} (browser: ${localGalleryProbe})\n` +
-        `Gallery cookies (${galleryRes.names.length}): ${galleryRes.names.join(", ")}`,
+        `Gallery (${galleryRes.labels.length}): ${galleryRes.labels.join(", ")}`,
       kind
     );
   } catch (err) {

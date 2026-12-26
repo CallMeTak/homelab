@@ -22,6 +22,8 @@ LOG = logging.getLogger("pixieset-mcp.session_store")
 class StoredSession:
     studio_cookie: str = ""
     gallery_cookie: str = ""
+    studio_csrf_token: str = ""
+    gallery_csrf_token: str = ""
     updated_at: float = 0.0
 
 
@@ -56,13 +58,24 @@ class EncryptedSessionStore:
         return StoredSession(
             studio_cookie=str(data.get("studio_cookie") or "").strip(),
             gallery_cookie=str(data.get("gallery_cookie") or "").strip(),
+            studio_csrf_token=str(data.get("studio_csrf_token") or "").strip(),
+            gallery_csrf_token=str(data.get("gallery_csrf_token") or "").strip(),
             updated_at=float(data.get("updated_at") or 0.0),
         )
 
-    def save(self, *, studio_cookie: str, gallery_cookie: str) -> StoredSession:
+    def save(
+        self,
+        *,
+        studio_cookie: str,
+        gallery_cookie: str,
+        studio_csrf_token: str = "",
+        gallery_csrf_token: str = "",
+    ) -> StoredSession:
         record = StoredSession(
             studio_cookie=studio_cookie.strip(),
             gallery_cookie=gallery_cookie.strip(),
+            studio_csrf_token=studio_csrf_token.strip(),
+            gallery_csrf_token=gallery_csrf_token.strip(),
             updated_at=time.time(),
         )
         if self._path is None:
@@ -71,6 +84,8 @@ class EncryptedSessionStore:
             {
                 "studio_cookie": record.studio_cookie,
                 "gallery_cookie": record.gallery_cookie,
+                "studio_csrf_token": record.studio_csrf_token,
+                "gallery_csrf_token": record.gallery_csrf_token,
                 "updated_at": record.updated_at,
             },
             separators=(",", ":"),

@@ -37,8 +37,9 @@ def _settings(**overrides) -> Settings:
         "studio_base_url": "https://studio.pixieset.com/api/v1",
         "gallery_base_url": "https://galleries.pixieset.com/api/v1",
         "studio_cookie": "session_id=studio123; XSRF-TOKEN=csrf%2Btoken%3D1",
-        "gallery_cookie": "session_id=gallery456",
-        "csrf_token": "",
+        "gallery_cookie": "session_id=gallery456; XSRF-TOKEN=gallery%2Bxsrf%3D2",
+        "studio_csrf_token": "",
+        "gallery_csrf_token": "",
         "api_token": "",
         "pixieset_email": "",
         "pixieset_password": "",
@@ -106,32 +107,44 @@ async def test_client_sends_cookies_and_auto_xsrf_on_writes():
 
         await client.request("gallery", "GET", "/collections/90516387")
         assert captured[2].url.host == "galleries.pixieset.com"
-        assert captured[2].headers["cookie"] == "session_id=gallery456"
+        assert captured[2].headers["cookie"] == "session_id=gallery456; XSRF-TOKEN=gallery%2Bxsrf%3D2"
+
+        # Gallery writes use Gallery's own XSRF-TOKEN, independent from Studio.
+        await client.request("gallery", "PUT", "/collections/90516387", json_body={"name": "Wed"})
+        assert captured[3].headers["x-xsrf-token"] == "gallery+xsrf=2"
+        assert "x-csrf-token" not in captured[3].headers
+        assert captured[3].headers["origin"] == "https://galleries.pixieset.com"
     finally:
         await client.aclose()
 
-    # Plaintext PIXIESET_CSRF_TOKEN sends ONLY X-CSRF-Token.
+    # Plaintext PIXIESET_STUDIO_CSRF_TOKEN sends ONLY to Studio; Gallery uses its own token.
     plain_captured: list[httpx.Request] = []
     plain_client = PixiesetClient(
-        _settings(csrf_token="plain40charcsrftokenvalue1234567890123456"),
+        _settings(
+            studio_csrf_token="studio_plain_csrf_token_1234567890",
+            gallery_csrf_token="gallery_plain_csrf_token_0987654321",
+        ),
         transport=httpx.MockTransport(
             lambda req: (plain_captured.append(req), httpx.Response(200, json={"ok": True}))[1]
         ),
     )
     try:
         await plain_client.request("studio", "POST", "/clients/", json_body={"first_name": "Ada"})
-        assert plain_captured[0].headers["x-csrf-token"] == "plain40charcsrftokenvalue1234567890123456"
+        await plain_client.request("gallery", "PUT", "/collections/90516387", json_body={"name": "Wed"})
+        assert plain_captured[0].headers["x-csrf-token"] == "studio_plain_csrf_token_1234567890"
         assert "x-xsrf-token" not in plain_captured[0].headers
+        assert plain_captured[1].headers["x-csrf-token"] == "gallery_plain_csrf_token_0987654321"
+        assert "x-xsrf-token" not in plain_captured[1].headers
     finally:
         await plain_client.aclose()
 
-    # Encrypted Laravel XSRF-TOKEN pasted into PIXIESET_CSRF_TOKEN still sends ONLY X-XSRF-TOKEN.
+    # Encrypted Laravel XSRF-TOKEN pasted into studio_csrf_token still sends ONLY X-XSRF-TOKEN.
     enc_payload = base64.b64encode(
         json.dumps({"iv": "abc", "value": "def", "mac": "ghi"}).encode("utf-8")
     ).decode("ascii")
     enc_captured: list[httpx.Request] = []
     enc_client = PixiesetClient(
-        _settings(csrf_token=enc_payload),
+        _settings(studio_csrf_token=enc_payload),
         transport=httpx.MockTransport(
             lambda req: (enc_captured.append(req), httpx.Response(200, json={"ok": True}))[1]
         ),

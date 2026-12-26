@@ -113,7 +113,8 @@ class Settings:
     gallery_base_url: str
     studio_cookie: str
     gallery_cookie: str
-    csrf_token: str
+    studio_csrf_token: str
+    gallery_csrf_token: str
     api_token: str
     pixieset_email: str
     pixieset_password: str
@@ -182,6 +183,11 @@ class Settings:
         shared_cookie = os.environ.get("PIXIESET_COOKIE", "").strip()
         studio_cookie = os.environ.get("PIXIESET_STUDIO_COOKIE", "").strip() or shared_cookie
         gallery_cookie = os.environ.get("PIXIESET_GALLERY_COOKIE", "").strip() or shared_cookie
+        legacy_csrf = os.environ.get("PIXIESET_CSRF_TOKEN", "").strip()
+        studio_csrf_token = (
+            os.environ.get("PIXIESET_STUDIO_CSRF_TOKEN", "").strip() or legacy_csrf
+        )
+        gallery_csrf_token = os.environ.get("PIXIESET_GALLERY_CSRF_TOKEN", "").strip()
 
         return cls(
             mcp_host=mcp_host,
@@ -210,7 +216,8 @@ class Settings:
             .rstrip("/"),
             studio_cookie=studio_cookie,
             gallery_cookie=gallery_cookie,
-            csrf_token=os.environ.get("PIXIESET_CSRF_TOKEN", "").strip(),
+            studio_csrf_token=studio_csrf_token,
+            gallery_csrf_token=gallery_csrf_token,
             api_token=os.environ.get("PIXIESET_API_TOKEN", "").strip(),
             pixieset_email=os.environ.get("PIXIESET_EMAIL", "").strip(),
             pixieset_password=os.environ.get("PIXIESET_PASSWORD", "").strip(),

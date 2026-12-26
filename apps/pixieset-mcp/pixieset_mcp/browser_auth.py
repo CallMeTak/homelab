@@ -123,6 +123,7 @@ class BrowserAuthManager:
         self._active_ws: WebSocket | None = None
         self._watchdog_task: asyncio.Task[None] | None = None
         self._capturing = False
+        self._captured_meta_csrf: dict[str, str] = {"studio": "", "gallery": ""}
         self._failed_logins: list[float] = []
 
     @property
@@ -380,11 +381,18 @@ class BrowserAuthManager:
                     "message": "Studio sign-in detected. Completing Gallery SSO and saving cookies...",
                 }
             )
-            # Trigger Gallery SSO in the same browser context so Gallery cookies are captured too.
+            studio_meta_csrf = await self._extract_page_csrf_token(self._page)
+            if studio_meta_csrf:
+                self._captured_meta_csrf["studio"] = studio_meta_csrf
+
+            # Trigger Gallery SSO in the same browser context so Gallery cookies & CSRF are captured too.
             try:
                 gallery_page = await self._context.new_page()
                 try:
                     await gallery_page.goto(GALLERY_LOGIN_URL, wait_until="networkidle", timeout=15000)
+                    gallery_meta_csrf = await self._extract_page_csrf_token(gallery_page)
+                    if gallery_meta_csrf:
+                        self._captured_meta_csrf["gallery"] = gallery_meta_csrf
                 except Exception:
                     pass
                 finally:
@@ -398,10 +406,33 @@ class BrowserAuthManager:
             LOG.warning("Auto-capture after Pixieset login failed.")
             self._capturing = False
 
+    @staticmethod
+    async def _extract_page_csrf_token(page: Any) -> str:
+        """Read <meta name="csrf-token"> from the active page if present."""
+        try:
+            value = await page.evaluate(
+                """() => {
+                    const el = document.querySelector('meta[name="csrf-token"], meta[name="csrf_token"]');
+                    return el ? (el.getAttribute('content') || '') : '';
+                }"""
+            )
+            return str(value or "").strip()
+        except Exception:
+            return ""
+
     async def capture_and_close(self) -> dict[str, Any]:
         """Extract Pixieset cookies from the browser, verify, persist encrypted, and close Chromium."""
         if not self.browser_running or self._context is None:
             return {"ok": False, "message": "Browser is not running."}
+
+        if self._page is not None:
+            current_host = urlparse(self._page.url or "").hostname or ""
+            meta_csrf = await self._extract_page_csrf_token(self._page)
+            if meta_csrf:
+                if current_host == "studio.pixieset.com":
+                    self._captured_meta_csrf["studio"] = meta_csrf
+                elif current_host == "galleries.pixieset.com":
+                    self._captured_meta_csrf["gallery"] = meta_csrf
 
         studio_cookies = await self._context.cookies(["https://studio.pixieset.com"])
         gallery_cookies = await self._context.cookies(["https://galleries.pixieset.com"])
@@ -414,6 +445,8 @@ class BrowserAuthManager:
         self._client.update_cookies(
             studio_cookie=studio_header or None,
             gallery_cookie=gallery_header or None,
+            studio_csrf_token=self._captured_meta_csrf["studio"] or None,
+            gallery_csrf_token=self._captured_meta_csrf["gallery"] or None,
         )
         checks = await self._client.keepalive_tick()
         studio_ok = bool(checks.get("studio"))

@@ -203,7 +203,14 @@ class PixiesetClient:
             "studio": studio_cookie,
             "gallery": gallery_cookie,
         }
-        self._csrf_token = settings.csrf_token
+        self._explicit_csrf_tokens: dict[ApiSurface, str] = {
+            "studio": settings.studio_csrf_token,
+            "gallery": settings.gallery_csrf_token,
+        }
+        self._captured_csrf_tokens: dict[ApiSurface, str] = {
+            "studio": stored.studio_csrf_token if stored else "",
+            "gallery": stored.gallery_csrf_token if stored else "",
+        }
         self._cookies_updated_at = stored.updated_at if stored else 0.0
         self._last_keepalive_at = 0.0
         self._last_surface_ok: dict[ApiSurface, bool | None] = {
@@ -223,6 +230,8 @@ class PixiesetClient:
             saved = self._store.save(
                 studio_cookie=self._cookies["studio"],
                 gallery_cookie=self._cookies["gallery"],
+                studio_csrf_token=self._captured_csrf_tokens["studio"],
+                gallery_csrf_token=self._captured_csrf_tokens["gallery"],
             )
             self._cookies_updated_at = saved.updated_at
         except OSError:
@@ -233,8 +242,10 @@ class PixiesetClient:
         *,
         studio_cookie: str | None = None,
         gallery_cookie: str | None = None,
+        studio_csrf_token: str | None = None,
+        gallery_csrf_token: str | None = None,
     ) -> None:
-        """Hot-reload Studio and/or Gallery cookies in memory and persist encrypted."""
+        """Hot-reload Studio and/or Gallery cookies and CSRF tokens in memory and persist."""
         changed = False
         if studio_cookie is not None:
             cleaned = studio_cookie.strip()
@@ -246,6 +257,12 @@ class PixiesetClient:
             if cleaned:
                 self._cookies["gallery"] = cleaned
                 changed = True
+        if studio_csrf_token is not None:
+            self._captured_csrf_tokens["studio"] = studio_csrf_token.strip()
+            changed = True
+        if gallery_csrf_token is not None:
+            self._captured_csrf_tokens["gallery"] = gallery_csrf_token.strip()
+            changed = True
         if changed:
             self._persist_cookies()
 
@@ -317,17 +334,24 @@ class PixiesetClient:
             headers["Origin"] = origin
             headers["Referer"] = f"{origin}/"
 
-            # Laravel checks X-CSRF-TOKEN (plaintext) BEFORE X-XSRF-TOKEN (encrypted cookie).
-            # Sending an encrypted XSRF-TOKEN cookie value in X-CSRF-TOKEN causes HTTP 419.
-            if self._csrf_token:
-                if _is_laravel_encrypted_token(self._csrf_token):
-                    headers["X-XSRF-TOKEN"] = unquote(self._csrf_token)
+            # Per-surface CSRF handling (Studio and Gallery use separate CSRF tokens).
+            # Laravel checks X-CSRF-Token (plaintext) BEFORE X-XSRF-TOKEN (encrypted cookie).
+            explicit_csrf = self._explicit_csrf_tokens[surface]
+            xsrf_cookie = _extract_xsrf_from_cookie(cookie)
+            captured_csrf = self._captured_csrf_tokens[surface]
+
+            if explicit_csrf:
+                if _is_laravel_encrypted_token(explicit_csrf):
+                    headers["X-XSRF-TOKEN"] = unquote(explicit_csrf)
                 else:
-                    headers["X-CSRF-Token"] = self._csrf_token
-            else:
-                xsrf = _extract_xsrf_from_cookie(cookie)
-                if xsrf:
-                    headers["X-XSRF-TOKEN"] = xsrf
+                    headers["X-CSRF-Token"] = explicit_csrf
+            elif xsrf_cookie:
+                headers["X-XSRF-TOKEN"] = xsrf_cookie
+            elif captured_csrf:
+                if _is_laravel_encrypted_token(captured_csrf):
+                    headers["X-XSRF-TOKEN"] = unquote(captured_csrf)
+                else:
+                    headers["X-CSRF-Token"] = captured_csrf
         return headers
 
     async def _attempt_login(self, surface: ApiSurface) -> bool:
@@ -350,12 +374,15 @@ class PixiesetClient:
                 headers: dict[str, str] = {"Accept": "application/json, text/html"}
                 if merged_cookies:
                     headers["Cookie"] = _format_cookie_dict(merged_cookies)
-                csrf = self._csrf_token or _extract_xsrf_from_cookie(headers.get("Cookie", ""))
-                if csrf:
-                    if _is_laravel_encrypted_token(csrf) or not self._csrf_token:
-                        headers["X-XSRF-TOKEN"] = unquote(csrf)
+                explicit_csrf = self._explicit_csrf_tokens[surface]
+                xsrf_cookie = _extract_xsrf_from_cookie(headers.get("Cookie", ""))
+                if explicit_csrf:
+                    if _is_laravel_encrypted_token(explicit_csrf):
+                        headers["X-XSRF-TOKEN"] = unquote(explicit_csrf)
                     else:
-                        headers["X-CSRF-Token"] = csrf
+                        headers["X-CSRF-Token"] = explicit_csrf
+                elif xsrf_cookie:
+                    headers["X-XSRF-TOKEN"] = xsrf_cookie
 
                 response = await self._client.post(
                     login_url,
@@ -380,9 +407,6 @@ class PixiesetClient:
 
             cookie_str = _format_cookie_dict(merged_cookies)
             self._cookies[surface] = cookie_str
-            extracted_csrf = _extract_xsrf_from_cookie(cookie_str)
-            if extracted_csrf and not self._settings.csrf_token:
-                self._csrf_token = extracted_csrf
             return True
 
     async def request(

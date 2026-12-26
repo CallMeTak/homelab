@@ -13,12 +13,11 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
-from starlette.routing import WebSocketRoute
 
-from pixieset_mcp.browser_auth import BrowserAuthManager
 from pixieset_mcp.client import PixiesetClient
 from pixieset_mcp.config import Settings
 from pixieset_mcp.oauth import OAuthBearerMiddleware, OAuthServer
+from pixieset_mcp.session_ui import SessionManager
 from pixieset_mcp.tools import register_tools
 
 
@@ -30,7 +29,7 @@ def create_server(
     """Build the ASGI app, MCPServer, Pixieset client, and OAuth server."""
     client = PixiesetClient(settings, transport=transport)
     oauth = OAuthServer(settings)
-    browser_auth = BrowserAuthManager(settings, client)
+    session_mgr = SessionManager(settings, client)
 
     async def _keepalive_loop() -> None:
         interval = settings.keepalive_seconds
@@ -55,7 +54,6 @@ def create_server(
                     await keepalive_task
                 except asyncio.CancelledError:
                     pass
-            await browser_auth.aclose()
             await client.aclose()
 
     mcp = MCPServer(
@@ -66,7 +64,7 @@ def create_server(
             "Pixieset Gallery (collections, galleries, downloads, sharing, favorites). "
             "Monetary values use the smallest currency unit (for example, 5000 = $50.00). "
             "If requests return 401, call verify_pixieset_auth and provide the session_login_url "
-            "so the user can sign in to refresh the Pixieset session."
+            "so the user can refresh their Pixieset session."
         ),
         lifespan=_lifespan,
         log_level=settings.log_level if settings.log_level in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL") else "WARNING",
@@ -110,31 +108,31 @@ def create_server(
 
     @mcp.custom_route("/session", methods=["GET"])
     async def session_page(request: Request) -> Response:
-        return await browser_auth.handle_page(request)
+        return await session_mgr.handle_page(request)
 
     @mcp.custom_route("/session/login", methods=["POST"])
     async def session_login(request: Request) -> Response:
-        return await browser_auth.handle_login(request)
+        return await session_mgr.handle_login(request)
 
     @mcp.custom_route("/session/logout", methods=["POST"])
     async def session_logout(request: Request) -> Response:
-        return await browser_auth.handle_logout(request)
+        return await session_mgr.handle_logout(request)
 
     @mcp.custom_route("/session/status", methods=["GET"])
     async def session_status(request: Request) -> Response:
-        return await browser_auth.handle_status(request)
+        return await session_mgr.handle_status(request)
 
-    @mcp.custom_route("/session/start", methods=["POST"])
-    async def session_start(request: Request) -> Response:
-        return await browser_auth.handle_start(request)
+    @mcp.custom_route("/session/verify", methods=["POST"])
+    async def session_verify(request: Request) -> Response:
+        return await session_mgr.handle_verify(request)
 
-    @mcp.custom_route("/session/stop", methods=["POST"])
-    async def session_stop(request: Request) -> Response:
-        return await browser_auth.handle_stop(request)
+    @mcp.custom_route("/session/update", methods=["POST"])
+    async def session_update(request: Request) -> Response:
+        return await session_mgr.handle_update_form(request)
 
-    @mcp.custom_route("/session/capture", methods=["POST"])
-    async def session_capture(request: Request) -> Response:
-        return await browser_auth.handle_capture(request)
+    @mcp.custom_route("/session/sync", methods=["POST"])
+    async def session_sync(request: Request) -> Response:
+        return await session_mgr.handle_sync(request)
 
     transport_security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
@@ -149,7 +147,6 @@ def create_server(
         transport_security=transport_security,
         host=settings.mcp_host,
     )
-    starlette_app.routes.append(WebSocketRoute("/session/ws", endpoint=browser_auth.handle_ws))
     app = OAuthBearerMiddleware(starlette_app, oauth, settings)
     return app, mcp, client, oauth
 

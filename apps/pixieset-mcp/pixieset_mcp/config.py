@@ -124,8 +124,6 @@ class Settings:
     session_file: str | None
     session_admin_password: str | None
     keepalive_seconds: int
-    browser_executable: str
-    browser_session_ttl: int
 
     @property
     def resource_url(self) -> str:
@@ -231,10 +229,5 @@ class Settings:
             ),
             keepalive_seconds=_env_int(
                 "PIXIESET_KEEPALIVE_SECONDS", 1800, minimum=0, maximum=86400
-            ),
-            browser_executable=os.environ.get("PIXIESET_BROWSER_EXECUTABLE", "/usr/bin/chromium").strip()
-            or "/usr/bin/chromium",
-            browser_session_ttl=_env_int(
-                "PIXIESET_BROWSER_SESSION_TTL", 600, minimum=60, maximum=1800
             ),
         )

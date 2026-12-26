@@ -43,8 +43,6 @@ def _settings() -> Settings:
         session_file=None,
         session_admin_password="admin-passphrase",
         keepalive_seconds=0,
-        browser_executable="/usr/bin/chromium",
-        browser_session_ttl=600,
     )
 
 

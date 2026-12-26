@@ -1,4 +1,4 @@
-"""Tests for encrypted session store, keep-alive cookie rotation, and /session auth."""
+"""Tests for encrypted session store, keep-alive cookie rotation, /session UI, and /session/sync."""
 
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ from pathlib import Path
 import httpx
 import pytest
 from starlette.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
 from pixieset_mcp.client import PixiesetClient, PixiesetError
 from pixieset_mcp.config import Settings
@@ -47,8 +46,6 @@ def _settings(tmp_path: Path | None = None, **overrides) -> Settings:
         "session_file": str(tmp_path / "session.enc") if tmp_path else None,
         "session_admin_password": "admin-passphrase",
         "keepalive_seconds": 0,
-        "browser_executable": "/usr/bin/chromium",
-        "browser_session_ttl": 600,
     }
     base.update(overrides)
     return Settings(**base)
@@ -65,15 +62,20 @@ def test_encrypted_session_store_roundtrip_and_key_isolation(tmp_path: Path):
     store.save(
         studio_cookie="studio_manager_session=secret-studio; XSRF-TOKEN=abc",
         gallery_cookie="gallery_session=secret-gallery",
+        studio_csrf_token="studio-meta-csrf",
+        gallery_csrf_token="gallery-meta-csrf",
     )
     raw = path.read_bytes()
     assert b"secret-studio" not in raw
     assert b"secret-gallery" not in raw
+    assert b"gallery-meta-csrf" not in raw
 
     loaded = store.load()
     assert loaded is not None
     assert loaded.studio_cookie == "studio_manager_session=secret-studio; XSRF-TOKEN=abc"
     assert loaded.gallery_cookie == "gallery_session=secret-gallery"
+    assert loaded.studio_csrf_token == "studio-meta-csrf"
+    assert loaded.gallery_csrf_token == "gallery-meta-csrf"
 
     wrong_key_store = EncryptedSessionStore(str(path), key2)
     assert wrong_key_store.load() is None
@@ -107,7 +109,6 @@ async def test_keepalive_persists_rotated_cookies_across_restart(tmp_path: Path)
     finally:
         await client1.aclose()
 
-    # Simulate container restart with empty env cookies: persisted rotated cookies must load.
     restarted_settings = _settings(tmp_path, studio_cookie="", gallery_cookie="")
     seen_cookies: dict[str, str] = {}
 
@@ -141,62 +142,71 @@ async def test_401_error_points_to_session_login_url():
 def test_session_ui_disabled_without_admin_password():
     app, _, _, _ = create_server(_settings(session_admin_password=None, oauth_approval_password=None))
     with TestClient(app, base_url="https://pixieset-mcp.callmetak.com") as client:
-        res = client.get("/session")
-        assert res.status_code == 503
+        assert client.get("/session").status_code == 503
+        assert client.post("/session/sync", json={"studio_cookie": "a=b"}).status_code == 503
 
 
-def test_session_ui_auth_cookie_and_websocket_gate(tmp_path: Path):
-    app, _, _, _ = create_server(_settings(tmp_path))
+def test_session_extension_sync_and_dashboard_flow(tmp_path: Path):
+    def mock_pixieset(request: httpx.Request) -> httpx.Response:
+        cookie = request.headers.get("cookie", "")
+        if request.url.host == "studio.pixieset.com" and "studio_ok=1" in cookie:
+            return httpx.Response(200, json={"data": {"unread": 0}})
+        if request.url.host == "galleries.pixieset.com" and "gallery_ok=1" in cookie:
+            return httpx.Response(200, json={"data": {"account": "tak"}})
+        return httpx.Response(401, json={"error": "Unauthorized"})
+
+    app, _, _, _ = create_server(_settings(tmp_path), transport=httpx.MockTransport(mock_pixieset))
     with TestClient(app, base_url="https://pixieset-mcp.callmetak.com") as client:
-        # Unauthenticated /session renders login page; /session/status returns 401.
-        login_page = client.get("/session")
-        assert login_page.status_code == 200
-        assert "Admin passphrase" in login_page.text
+        # Unauthenticated sync fails with 401.
+        assert client.post("/session/sync", json={"studio_cookie": "studio_ok=1"}).status_code == 401
+        assert (
+            client.post(
+                "/session/sync",
+                headers={"X-Session-Passphrase": "wrong"},
+                json={"studio_cookie": "studio_ok=1"},
+            ).status_code
+            == 401
+        )
+
+        # Authenticated 1-click extension sync saves both surfaces + per-surface CSRF tokens and verifies.
+        sync = client.post(
+            "/session/sync",
+            headers={"X-Session-Passphrase": "admin-passphrase"},
+            json={
+                "studio_cookie": "studio_ok=1; XSRF-TOKEN=studio-xsrf",
+                "gallery_cookie": "gallery_ok=1",
+                "studio_csrf_token": "",
+                "gallery_csrf_token": "gallery-meta-token",
+            },
+        )
+        assert sync.status_code == 200
+        body = sync.json()
+        assert body["ok"] is True
+        assert body["studio_authenticated"] is True
+        assert body["gallery_authenticated"] is True
+        assert body["session"]["persistent_store_enabled"] is True
+
+        # Verify endpoint works with passphrase header.
+        verify = client.post(
+            "/session/verify",
+            headers={"X-Session-Passphrase": "admin-passphrase"},
+        )
+        assert verify.status_code == 200
+        assert verify.json()["studio_authenticated"] is True
+        assert verify.json()["gallery_authenticated"] is True
+
+        # Dashboard login sets HttpOnly cookie and renders status.
         assert client.get("/session/status").status_code == 401
-
-        # Unauthenticated WebSocket is rejected.
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect("/session/ws"):
-                pass
-
-        # Wrong passphrase stays on login page.
-        bad = client.post("/session/login", data={"passphrase": "wrong"}, follow_redirects=False)
-        assert bad.status_code == 200
-        assert "Invalid admin passphrase" in bad.text
-
-        # Correct passphrase sets HttpOnly cookie and unlocks /session/status and /session/ws.
-        ok = client.post(
+        login = client.post(
             "/session/login",
             data={"passphrase": "admin-passphrase"},
             follow_redirects=False,
         )
-        assert ok.status_code == 303
-        assert ok.headers["location"] == "/session"
-
+        assert login.status_code == 303
         dash = client.get("/session")
         assert dash.status_code == 200
-        assert "Start Pixieset Sign-In" in dash.text
-
-        status = client.get("/session/status")
-        assert status.status_code == 200
-        body = status.json()
-        assert body["browser_running"] is False
-        assert body["persistent_store_enabled"] is True
-
-        # Wrong Origin on WebSocket is rejected even with valid admin cookie.
-        with pytest.raises(WebSocketDisconnect):
-            with client.websocket_connect(
-                "wss://pixieset-mcp.callmetak.com/session/ws",
-                headers={"Origin": "https://evil.example"},
-            ):
-                pass
-
-        # Same-origin authenticated WebSocket connects cleanly.
-        with client.websocket_connect(
-            "wss://pixieset-mcp.callmetak.com/session/ws",
-            headers={"Origin": "https://pixieset-mcp.callmetak.com"},
-        ) as ws:
-            ws.send_json({"type": "key", "key": "Enter"})
+        assert "1-Click Browser Extension" in dash.text
+        assert client.get("/session/status").status_code == 200
 
         # Logout clears cookie.
         out = client.post("/session/logout", follow_redirects=False)

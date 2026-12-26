@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Pixieset MCP Session Sync</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      margin: 0;
+      padding: 14px;
+      width: 340px;
+    }
+    h1 { font-size: 1rem; margin: 0 0 10px; }
+    label { display: block; font-size: 0.8rem; color: #cbd5e1; margin: 8px 0 4px; }
+    input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 0.85rem;
+    }
+    .row { display: flex; gap: 8px; margin-top: 12px; }
+    button {
+      flex: 1;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 0;
+      font-weight: 600;
+      font-size: 0.85rem;
+      cursor: pointer;
+      background: #334155;
+      color: #f8fafc;
+    }
+    button.primary { background: #2563eb; }
+    button:disabled { opacity: 0.6; cursor: default; }
+    .status {
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      line-height: 1.4;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+    }
+    .status.ok { background: #052e16; border-color: #166534; color: #bbf7d0; }
+    .status.err { background: #450a0a; border-color: #7f1d1d; color: #fca5a5; }
+    .links { margin-top: 10px; display: flex; gap: 12px; font-size: 0.8rem; }
+    a { color: #93c5fd; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <h1>Pixieset MCP Session Sync</h1>
+  <label for="serverUrl">MCP Server URL</label>
+  <input id="serverUrl" type="url" placeholder="https://pixieset-mcp.callmetak.com" />
+  <label for="passphrase">Admin Passphrase</label>
+  <input id="passphrase" type="password" placeholder="MCP_OAUTH_APPROVAL_PASSWORD" />
+
+  <div class="row">
+    <button class="primary" id="btnSync">Sync Session</button>
+    <button id="btnVerify">Check Status</button>
+  </div>
+
+  <div class="status" id="status">Sign in to Pixieset Studio and Gallery in this browser, then click Sync Session.</div>
+
+  <div class="links">
+    <a href="https://studio.pixieset.com/" target="_blank" rel="noreferrer">Open Studio</a>
+    <a href="https://galleries.pixieset.com/" target="_blank" rel="noreferrer">Open Gallery</a>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

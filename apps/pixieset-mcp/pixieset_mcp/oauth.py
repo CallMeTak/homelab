@@ -770,9 +770,9 @@ class OAuthBearerMiddleware:
             "/session/login",
             "/session/logout",
             "/session/status",
-            "/session/start",
-            "/session/stop",
-            "/session/capture",
+            "/session/verify",
+            "/session/update",
+            "/session/sync",
         }
     )
 

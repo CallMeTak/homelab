@@ -49,8 +49,6 @@ def _settings(**overrides) -> Settings:
         "session_file": None,
         "session_admin_password": None,
         "keepalive_seconds": 0,
-        "browser_executable": "/usr/bin/chromium",
-        "browser_session_ttl": 600,
     }
     base.update(overrides)
     return Settings(**base)

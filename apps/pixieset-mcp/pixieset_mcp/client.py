@@ -26,6 +26,7 @@ DATE_RE = re.compile(r"^\d{4}-\d{1,2}-\d{1,2}$")
 YEAR_MONTH_RE = re.compile(r"^\d{4}-\d{1,2}$")
 TIMEZONE_RE = re.compile(r"^[A-Za-z0-9_+-]+(?:/[A-Za-z0-9_+-]+){0,2}$")
 CURRENCY_RE = re.compile(r"^[A-Za-z]{3}$")
+CUSTOM_PATH_RE = re.compile(r"^/[A-Za-z0-9._~/%,-]*$")
 
 TRANSIENT_STATUSES = frozenset({429, 502, 503, 504})
 
@@ -133,6 +134,26 @@ def validate_timezone(value: str) -> str:
     if not TIMEZONE_RE.fullmatch(cleaned) or ".." in cleaned:
         raise PixiesetError(
             "Invalid timezone: expected an IANA timezone such as 'America/New_York' or 'Europe/London'.",
+            code="invalid_arguments",
+        )
+    return cleaned
+
+
+def validate_custom_path(value: str) -> str:
+    """Validate a relative Pixieset API path (no scheme, host, traversal, or query string)."""
+    cleaned = value.strip() if isinstance(value, str) else ""
+    if (
+        not cleaned
+        or not cleaned.startswith("/")
+        or cleaned.startswith("//")
+        or ".." in cleaned
+        or not CUSTOM_PATH_RE.fullmatch(cleaned)
+    ):
+        raise PixiesetError(
+            (
+                "Invalid path: must be a relative path starting with '/' without '..', "
+                "hostnames, or query strings (pass query parameters in 'params')."
+            ),
             code="invalid_arguments",
         )
     return cleaned
@@ -448,7 +469,10 @@ class PixiesetClient:
             {k: v for k, v in params.items() if v is not None} if params else None
         )
         normalized_path = path if path.startswith("/") else f"/{path}"
-        url = f"{self._base_url(surface)}{normalized_path}"
+        if normalized_path.startswith("/api/"):
+            url = f"{_origin_from_api_url(self._base_url(surface))}{normalized_path}"
+        else:
+            url = f"{self._base_url(surface)}{normalized_path}"
 
         reauthenticated = False
         max_attempts = 3 if method_upper == "GET" else 1

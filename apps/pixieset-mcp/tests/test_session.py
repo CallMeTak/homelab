@@ -41,6 +41,7 @@ def _settings(tmp_path: Path | None = None, **overrides) -> Settings:
         "pixieset_email": "",
         "pixieset_password": "",
         "allow_writes": True,
+        "allow_custom_requests": True,
         "timeout_seconds": 10.0,
         "log_level": "WARNING",
         "session_file": str(tmp_path / "session.enc") if tmp_path else None,

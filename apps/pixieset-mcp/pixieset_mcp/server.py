@@ -70,7 +70,12 @@ def create_server(
         log_level=settings.log_level if settings.log_level in ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL") else "WARNING",
     )
 
-    register_tools(mcp, client, allow_writes=settings.allow_writes)
+    register_tools(
+        mcp,
+        client,
+        allow_writes=settings.allow_writes,
+        allow_custom_requests=settings.allow_custom_requests,
+    )
 
     @mcp.custom_route("/health", methods=["GET", "HEAD"])
     async def health(request: Request) -> Response:

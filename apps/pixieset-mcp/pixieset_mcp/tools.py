@@ -9,9 +9,11 @@ from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from pixieset_mcp.client import (
+    ApiSurface,
     PixiesetClient,
     PixiesetError,
     validate_currency,
+    validate_custom_path,
     validate_date,
     validate_numeric_id,
     validate_prefixed_id,
@@ -61,7 +63,13 @@ async def _call(coro: Any) -> dict[str, Any]:
         return exc.to_dict()
 
 
-def register_tools(mcp: MCPServer, client: PixiesetClient, *, allow_writes: bool) -> None:
+def register_tools(
+    mcp: MCPServer,
+    client: PixiesetClient,
+    *,
+    allow_writes: bool,
+    allow_custom_requests: bool = True,
+) -> None:
     """Register Pixieset Studio and Gallery MCP tools on the server."""
 
     # ------------------------------------------------------------------
@@ -104,6 +112,50 @@ def register_tools(mcp: MCPServer, client: PixiesetClient, *, allow_writes: bool
     async def get_studio_notifications() -> dict[str, Any]:
         """Get all Pixieset Studio notifications (GET /notifications/all)."""
         return await _call(client.request("studio", "GET", "/notifications/all"))
+
+    if allow_custom_requests:
+
+        @mcp.tool(annotations=WRITE_ANNOTATIONS if allow_writes else READ_ONLY_ANNOTATIONS)
+        async def pixieset_custom_request(
+            surface: ApiSurface,
+            path: str,
+            method: Literal["GET", "POST", "PUT", "PATCH", "DELETE"] = "GET",
+            params: dict[str, Any] | None = None,
+            json_body: dict[str, Any] | None = None,
+        ) -> dict[str, Any]:
+            """Send a custom authenticated request to the Pixieset Studio or Gallery API.
+
+            Use this tool to test newly discovered or undocumented Pixieset endpoints
+            before dedicated tools exist. Paths starting with '/api/' resolve against the
+            surface origin; all other paths resolve under '/api/v1'.
+
+            Args:
+                surface: Target API surface ('studio' or 'gallery').
+                path: Relative API path starting with '/' (for example '/collections/123/galleries' or '/api/v2/...').
+                method: HTTP method ('GET', 'POST', 'PUT', 'PATCH', 'DELETE'). Non-GET methods require PIXIESET_ALLOW_WRITES=true.
+                params: Optional query parameters.
+                json_body: Optional JSON request body for write methods.
+            """
+            method_upper = method.upper()
+            if method_upper != "GET" and not allow_writes:
+                return {
+                    "ok": False,
+                    "error": "writes_disabled",
+                    "message": "Write methods are disabled (PIXIESET_ALLOW_WRITES=false).",
+                }
+            try:
+                safe_path = validate_custom_path(path)
+            except PixiesetError as exc:
+                return exc.to_dict()
+            return await _call(
+                client.request(
+                    surface,
+                    method_upper,
+                    safe_path,
+                    params=params,
+                    json_body=json_body,
+                )
+            )
 
     # ------------------------------------------------------------------
     # Studio API: Clients & CRM

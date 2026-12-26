@@ -62,6 +62,18 @@ Configure secrets as secret Komodo Variables (never commit real values to Git):
 6. If Gemini shows a Redirect URI not already in the defaults (`https://vertexaisearch.cloud.google.com/oauth-redirect`, `https://gemini.google.com/*`, `https://business.gemini.google/*`), add it to `MCP_OAUTH_ALLOWED_REDIRECT_URIS` and redeploy.
 7. Complete the OAuth sign-in prompt in your browser and approve access.
 
+## Learn and Test New Pixieset Endpoints
+
+1. Open the **Pixieset MCP Session Sync** extension and click **Start Recording**.
+2. Click through any actions in `studio.pixieset.com` or `galleries.pixieset.com` (for example, create or rename a set). The extension captures sanitized `/api/*` JSON requests and responses without DevTools or cookies.
+3. Click **Stop Recording**, then click **Download JSON** (or export a sanitized `.har` file from Chrome DevTools).
+4. Extract normalized schemas and identify unimplemented endpoints:
+   ```bash
+   cd apps/pixieset-mcp
+   uv run python scripts/learn_api.py path/to/pixieset-api-capture.json --md-out discovered-api.md --json-out discovered-api.json
+   ```
+5. Test any newly discovered endpoint immediately from Gemini with `pixieset_custom_request(surface, path, method, params, json_body)` before adding a dedicated tool.
+
 ## Local Development and Testing
 
 ```bash

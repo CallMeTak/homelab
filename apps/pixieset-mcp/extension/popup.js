@@ -5,10 +5,19 @@ const passphraseInput = document.getElementById("passphrase");
 const btnSync = document.getElementById("btnSync");
 const btnVerify = document.getElementById("btnVerify");
 const statusEl = document.getElementById("status");
+const btnRecord = document.getElementById("btnRecord");
+const btnDownload = document.getElementById("btnDownload");
+const btnClear = document.getElementById("btnClear");
+const recStatusEl = document.getElementById("recStatus");
 
 function setStatus(text, kind = "") {
   statusEl.textContent = text;
   statusEl.className = kind ? `status ${kind}` : "status";
+}
+
+function setRecStatus(text, kind = "") {
+  recStatusEl.textContent = text;
+  recStatusEl.className = kind ? `status ${kind}` : "status";
 }
 
 function matchesHost(cookieDomain, targetHost) {
@@ -31,18 +40,16 @@ function sortMostSpecificFirst(cookies) {
 
 function formatCookies(cookies) {
   const map = new Map();
-  const labels = [];
   for (const c of sortMostSpecificFirst(cookies)) {
     if (c && c.name && !map.has(c.name)) {
       map.set(c.name, c.value || "");
-      labels.push(`${c.name}@${c.domain}`);
     }
   }
   return {
     header: Array.from(map.entries())
       .map(([k, v]) => `${k}=${v}`)
       .join("; "),
-    labels,
+    names: Array.from(map.keys()),
   };
 }
 
@@ -115,10 +122,38 @@ async function saveConfig() {
   return { serverUrl, passphrase };
 }
 
+async function refreshRecorderUi() {
+  const { recording = false, recordedCalls = [] } = await chrome.storage.local.get([
+    "recording",
+    "recordedCalls",
+  ]);
+  btnRecord.textContent = recording ? "Stop Recording" : "Start Recording";
+  btnRecord.className = recording ? "recording" : "record";
+  btnDownload.disabled = recordedCalls.length === 0;
+  btnClear.disabled = recordedCalls.length === 0;
+
+  if (recording) {
+    setRecStatus(
+      `Recording active (${recordedCalls.length} API calls captured).\nClick through Pixieset, then click Stop Recording.`,
+      "ok"
+    );
+  } else if (recordedCalls.length > 0) {
+    const unique = new Set(recordedCalls.map((c) => `${c.surface}:${c.method} ${c.path}`));
+    setRecStatus(
+      `Captured ${recordedCalls.length} calls (${unique.size} unique).\nClick Download JSON and run scripts/learn_api.py.`
+    );
+  } else {
+    setRecStatus(
+      "Idle (0 calls captured). Click Start Recording, click around Pixieset, then Download JSON."
+    );
+  }
+}
+
 async function loadConfig() {
   const stored = await chrome.storage.local.get(["serverUrl", "passphrase"]);
   serverUrlInput.value = stored.serverUrl || DEFAULT_SERVER_URL;
   passphraseInput.value = stored.passphrase || "";
+  await refreshRecorderUi();
 }
 
 btnSync.addEventListener("click", async () => {
@@ -227,6 +262,37 @@ btnVerify.addEventListener("click", async () => {
     btnSync.disabled = false;
     btnVerify.disabled = false;
   }
+});
+
+btnRecord.addEventListener("click", async () => {
+  const { recording = false } = await chrome.storage.local.get("recording");
+  await chrome.runtime.sendMessage({
+    type: recording ? "STOP_RECORDING" : "START_RECORDING",
+  });
+  await refreshRecorderUi();
+});
+
+btnClear.addEventListener("click", async () => {
+  await chrome.runtime.sendMessage({ type: "CLEAR_RECORDING" });
+  await refreshRecorderUi();
+});
+
+btnDownload.addEventListener("click", async () => {
+  const { recordedCalls = [] } = await chrome.storage.local.get("recordedCalls");
+  if (!recordedCalls.length) return;
+  const payload = {
+    format: "pixieset-mcp-capture-v1",
+    exported_at: new Date().toISOString(),
+    count: recordedCalls.length,
+    calls: recordedCalls,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `pixieset-api-capture-${new Date().toISOString().replace(/[:.]/g, "-")}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
 loadConfig();

@@ -38,6 +38,7 @@ def _settings() -> Settings:
         pixieset_email="",
         pixieset_password="",
         allow_writes=True,
+        allow_custom_requests=True,
         timeout_seconds=10.0,
         log_level="WARNING",
         session_file=None,

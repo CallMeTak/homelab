@@ -119,6 +119,7 @@ class Settings:
     pixieset_email: str
     pixieset_password: str
     allow_writes: bool
+    allow_custom_requests: bool
     timeout_seconds: float
     log_level: str
     session_file: str | None
@@ -220,6 +221,7 @@ class Settings:
             pixieset_email=os.environ.get("PIXIESET_EMAIL", "").strip(),
             pixieset_password=os.environ.get("PIXIESET_PASSWORD", "").strip(),
             allow_writes=_env_bool("PIXIESET_ALLOW_WRITES", True),
+            allow_custom_requests=_env_bool("PIXIESET_ALLOW_CUSTOM_REQUESTS", True),
             timeout_seconds=_env_float("PIXIESET_TIMEOUT_SECONDS", 20.0, minimum=1.0, maximum=120.0),
             log_level=os.environ.get("LOG_LEVEL", "WARNING").strip().upper() or "WARNING",
             session_file=os.environ.get("PIXIESET_SESSION_FILE", "").strip() or None,

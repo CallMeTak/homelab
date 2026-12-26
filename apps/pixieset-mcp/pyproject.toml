@@ -1,6 +1,6 @@
 [project]
 name = "pixieset-mcp"
-version = "0.3.1"
+version = "0.4.0"
 description = "Self-hosted MCP server for Pixieset Studio and Gallery APIs with OAuth 2.1 authentication."
 readme = "README.md"
 requires-python = ">=3.12"

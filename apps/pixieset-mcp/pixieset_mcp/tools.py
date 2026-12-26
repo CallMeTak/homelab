@@ -872,6 +872,21 @@ def register_tools(
         return await _call(client.request("gallery", "GET", "/photos/starred"))
 
     @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_collections_summary(
+        page: int = 1,
+        expand: str | None = "photo_count",
+    ) -> dict[str, Any]:
+        """List lightweight Gallery collection summaries (id, name, status, url_key, photo_count)."""
+        return await _call(
+            client.request(
+                "gallery",
+                "GET",
+                "/api/web/collections",
+                params={"page": page, "expand": expand},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
     async def get_gallery_set(
         gallery_id: str,
         expand: str | None = None,
@@ -1370,5 +1385,183 @@ def register_tools(
                     "photoIds": pids,
                     "watermarkId": watermark_id,
                 },
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def rename_photo(photo_id: str, name: str) -> dict[str, Any]:
+        """Rename a photo inside a Gallery collection by numeric photo_id."""
+        try:
+            pid = validate_numeric_id(photo_id, "photo_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "gallery",
+                "PUT",
+                f"/photos/{pid}",
+                json_body={"id": int(pid), "name": name},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def reorder_gallery_photos(
+        gallery_id: str,
+        photo_ids: list[str | int],
+    ) -> dict[str, Any]:
+        """Set the display order (rank) of photos inside a set (gallery) using an ordered list of photo IDs."""
+        try:
+            gid = validate_numeric_id(gallery_id, "gallery_id")
+            pids = [int(validate_numeric_id(pid, "photo_id")) for pid in photo_ids]
+        except PixiesetError as exc:
+            return exc.to_dict()
+        if not pids:
+            return {"ok": False, "error": "invalid_arguments", "message": "Provide at least one photo_id."}
+        return await _call(
+            client.request(
+                "gallery",
+                "POST",
+                f"/galleries/{gid}/photos/sort_by_rank",
+                json_body={"ids": pids},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def move_photos_to_gallery(
+        source_gallery_id: str,
+        target_gallery_id: str,
+        photo_ids: list[str | int],
+    ) -> dict[str, Any]:
+        """Move one or more photos from source_gallery_id to target_gallery_id (within or across collections)."""
+        try:
+            src_gid = validate_numeric_id(source_gallery_id, "source_gallery_id")
+            dst_gid = validate_numeric_id(target_gallery_id, "target_gallery_id")
+            pids = [int(validate_numeric_id(pid, "photo_id")) for pid in photo_ids]
+        except PixiesetError as exc:
+            return exc.to_dict()
+        if not pids:
+            return {"ok": False, "error": "invalid_arguments", "message": "Provide at least one photo_id."}
+        return await _call(
+            client.request(
+                "gallery",
+                "POST",
+                f"/galleries/{src_gid}/photos/move_to_collection",
+                json_body={"gallery_id": int(dst_gid), "photos": pids},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def copy_photos_to_gallery(
+        target_gallery_id: str,
+        photo_ids: list[str | int],
+    ) -> dict[str, Any]:
+        """Copy one or more photos into target_gallery_id (within or across collections)."""
+        try:
+            dst_gid = validate_numeric_id(target_gallery_id, "target_gallery_id")
+            pids = [int(validate_numeric_id(pid, "photo_id")) for pid in photo_ids]
+        except PixiesetError as exc:
+            return exc.to_dict()
+        if not pids:
+            return {"ok": False, "error": "invalid_arguments", "message": "Provide at least one photo_id."}
+        return await _call(
+            client.request(
+                "gallery",
+                "POST",
+                "/photos/bulk_copy_to_gallery",
+                json_body={"gallery_id": int(dst_gid), "photos": pids},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def star_photos(photo_ids: list[str | int]) -> dict[str, Any]:
+        """Star (favorite) one or more Gallery photos by numeric photo ID."""
+        try:
+            pids = [int(validate_numeric_id(pid, "photo_id")) for pid in photo_ids]
+        except PixiesetError as exc:
+            return exc.to_dict()
+        if not pids:
+            return {"ok": False, "error": "invalid_arguments", "message": "Provide at least one photo_id."}
+        return await _call(
+            client.request(
+                "gallery",
+                "POST",
+                "/photos/star/bulk_store",
+                json_body={"photo_ids": pids},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def unstar_photos(photo_ids: list[str | int]) -> dict[str, Any]:
+        """Remove stars from one or more Gallery photos by numeric photo ID."""
+        try:
+            pids = [int(validate_numeric_id(pid, "photo_id")) for pid in photo_ids]
+        except PixiesetError as exc:
+            return exc.to_dict()
+        if not pids:
+            return {"ok": False, "error": "invalid_arguments", "message": "Provide at least one photo_id."}
+        return await _call(
+            client.request(
+                "gallery",
+                "POST",
+                "/photos/star/bulk_destroy",
+                json_body={"photo_ids": pids},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def create_photo_sharing_link(
+        photo_ids: list[str | int],
+        download_allowed: bool = True,
+    ) -> dict[str, Any]:
+        """Create a direct shareable link for one or more Gallery photos."""
+        try:
+            pids = [int(validate_numeric_id(pid, "photo_id")) for pid in photo_ids]
+        except PixiesetError as exc:
+            return exc.to_dict()
+        if not pids:
+            return {"ok": False, "error": "invalid_arguments", "message": "Provide at least one photo_id."}
+        return await _call(
+            client.request(
+                "gallery",
+                "POST",
+                "/photo_sharing_links",
+                json_body={"photo_ids": pids, "download_allowed": download_allowed},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_photo_sharing_link(
+        link_id: str,
+        updates: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Update a photo sharing link (for example toggling download_allowed) by numeric link_id."""
+        try:
+            lid = validate_numeric_id(link_id, "link_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        payload = {"id": int(lid), **updates}
+        return await _call(
+            client.request("gallery", "PUT", f"/photo_sharing_links/{lid}", json_body=payload)
+        )
+
+    @mcp.tool(annotations=DESTRUCTIVE_ANNOTATIONS)
+    async def delete_gallery_photos(
+        gallery_id: str,
+        photo_ids: list[str | int],
+    ) -> dict[str, Any]:
+        """Permanently delete one or more photos from a set (gallery). Cannot be undone."""
+        try:
+            gid = validate_numeric_id(gallery_id, "gallery_id")
+            pids = [int(validate_numeric_id(pid, "photo_id")) for pid in photo_ids]
+        except PixiesetError as exc:
+            return exc.to_dict()
+        if not pids:
+            return {"ok": False, "error": "invalid_arguments", "message": "Provide at least one photo_id."}
+        return await _call(
+            client.request(
+                "gallery",
+                "POST",
+                f"/galleries/{gid}/photos/bulk_destroy",
+                json_body={"ids": pids},
             )
         )

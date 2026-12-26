@@ -281,6 +281,117 @@ def test_gallery_set_and_collection_tools_e2e():
     )
 
 
+def test_gallery_photo_management_tools_e2e():
+    captured: list[tuple[str, str, dict | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8")) if request.content else None
+        captured.append((request.method, str(request.url), body))
+        if request.url.path.endswith(("bulk_destroy", "bulk_store", "sort_by_rank")):
+            return httpx.Response(204)
+        return httpx.Response(200, json={"data": {"ok": True}})
+
+    settings = _settings(allow_writes=True)
+    app, _, _, _ = create_server(settings, transport=httpx.MockTransport(handler))
+    with TestClient(app, base_url="https://pixieset-mcp.callmetak.com") as client:
+        tok = client.post(
+            "/oauth/token",
+            data={
+                "grant_type": "client_credentials",
+                "client_id": settings.oauth_client_id,
+                "client_secret": settings.oauth_client_secret,
+            },
+        ).json()["access_token"]
+        headers = {
+            "Authorization": f"Bearer {tok}",
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            "Host": "pixieset-mcp.callmetak.com",
+        }
+
+        calls = [
+            ("list_collections_summary", {"page": 1, "expand": "photo_count"}),
+            ("rename_photo", {"photo_id": "21588253878", "name": "DSC0396d3.png"}),
+            ("reorder_gallery_photos", {"gallery_id": "188821582", "photo_ids": ["21588253878", 21588253877]}),
+            (
+                "move_photos_to_gallery",
+                {
+                    "source_gallery_id": "188821582",
+                    "target_gallery_id": "189236316",
+                    "photo_ids": ["21588253883"],
+                },
+            ),
+            (
+                "copy_photos_to_gallery",
+                {"target_gallery_id": "189236316", "photo_ids": ["21588253877"]},
+            ),
+            ("star_photos", {"photo_ids": ["21588253878"]}),
+            ("unstar_photos", {"photo_ids": ["21588253878"]}),
+            (
+                "create_photo_sharing_link",
+                {"photo_ids": ["21588253878"], "download_allowed": True},
+            ),
+            (
+                "update_photo_sharing_link",
+                {"link_id": "670672", "updates": {"download_allowed": False}},
+            ),
+            (
+                "delete_gallery_photos",
+                {"gallery_id": "188821582", "photo_ids": ["21588253878", "21588253877"]},
+            ),
+        ]
+        for idx, (tool_name, arguments) in enumerate(calls, start=1):
+            res = client.post(
+                "/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": idx,
+                    "method": "tools/call",
+                    "params": {"name": tool_name, "arguments": arguments},
+                },
+            )
+            assert res.status_code == 200
+            assert res.json()["result"]["isError"] is False
+
+    assert captured == [
+        ("GET", "https://galleries.pixieset.com/api/web/collections?page=1&expand=photo_count", None),
+        ("PUT", "https://galleries.pixieset.com/api/v1/photos/21588253878", {"id": 21588253878, "name": "DSC0396d3.png"}),
+        (
+            "POST",
+            "https://galleries.pixieset.com/api/v1/galleries/188821582/photos/sort_by_rank",
+            {"ids": [21588253878, 21588253877]},
+        ),
+        (
+            "POST",
+            "https://galleries.pixieset.com/api/v1/galleries/188821582/photos/move_to_collection",
+            {"gallery_id": 189236316, "photos": [21588253883]},
+        ),
+        (
+            "POST",
+            "https://galleries.pixieset.com/api/v1/photos/bulk_copy_to_gallery",
+            {"gallery_id": 189236316, "photos": [21588253877]},
+        ),
+        ("POST", "https://galleries.pixieset.com/api/v1/photos/star/bulk_store", {"photo_ids": [21588253878]}),
+        ("POST", "https://galleries.pixieset.com/api/v1/photos/star/bulk_destroy", {"photo_ids": [21588253878]}),
+        (
+            "POST",
+            "https://galleries.pixieset.com/api/v1/photo_sharing_links",
+            {"photo_ids": [21588253878], "download_allowed": True},
+        ),
+        (
+            "PUT",
+            "https://galleries.pixieset.com/api/v1/photo_sharing_links/670672",
+            {"id": 670672, "download_allowed": False},
+        ),
+        (
+            "POST",
+            "https://galleries.pixieset.com/api/v1/galleries/188821582/photos/bulk_destroy",
+            {"ids": [21588253878, 21588253877]},
+        ),
+    ]
+
+
 def test_learn_api_normalizes_and_diffs_extension_and_har_captures(tmp_path: Path):
     learn_api = _load_learn_api()
 

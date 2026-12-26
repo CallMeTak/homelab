@@ -11,62 +11,65 @@ function setStatus(text, kind = "") {
   statusEl.className = kind ? `status ${kind}` : "status";
 }
 
+function sortMostSpecificFirst(cookies) {
+  return [...cookies].sort((a, b) => {
+    const aHostOnly = a.hostOnly ? 1 : 0;
+    const bHostOnly = b.hostOnly ? 1 : 0;
+    if (aHostOnly !== bHostOnly) return bHostOnly - aHostOnly;
+    const aDomLen = (a.domain || "").length;
+    const bDomLen = (b.domain || "").length;
+    if (aDomLen !== bDomLen) return bDomLen - aDomLen;
+    return (b.path || "").length - (a.path || "").length;
+  });
+}
+
 function formatCookies(cookies) {
   const map = new Map();
-  for (const c of cookies) {
-    if (c && c.name) {
+  for (const c of sortMostSpecificFirst(cookies)) {
+    if (c && c.name && !map.has(c.name)) {
       map.set(c.name, c.value || "");
     }
   }
-  return Array.from(map.entries())
-    .map(([k, v]) => `${k}=${v}`)
-    .join("; ");
+  return {
+    header: Array.from(map.entries())
+      .map(([k, v]) => `${k}=${v}`)
+      .join("; "),
+    names: Array.from(map.keys()),
+  };
 }
 
-function matchesHost(cookieDomain, targetHost) {
-  const d = (cookieDomain || "").toLowerCase().replace(/^\./, "");
-  const h = targetHost.toLowerCase();
-  return h === d || h.endsWith(`.${d}`);
-}
-
-async function collectPixiesetCookies() {
+async function collectCookiesForUrl(targetUrl) {
   const stores = await chrome.cookies.getAllCookieStores();
   const storeIds = stores.length ? stores.map((s) => s.id) : [undefined];
-
-  const studioList = [];
-  const galleryList = [];
-  const allFound = [];
-
+  const collected = [];
   for (const storeId of storeIds) {
-    const baseQuery = storeId ? { storeId } : {};
-    const [byStudioUrl, byGalleryUrl, byDomain] = await Promise.all([
-      chrome.cookies.getAll({ ...baseQuery, url: "https://studio.pixieset.com/" }),
-      chrome.cookies.getAll({ ...baseQuery, url: "https://galleries.pixieset.com/" }),
-      chrome.cookies.getAll({ ...baseQuery, domain: "pixieset.com" }),
-    ]);
-
-    studioList.push(...byStudioUrl);
-    galleryList.push(...byGalleryUrl);
-    allFound.push(...byStudioUrl, ...byGalleryUrl, ...byDomain);
-
-    for (const c of byDomain) {
-      if (matchesHost(c.domain, "studio.pixieset.com")) {
-        studioList.push(c);
-      }
-      if (matchesHost(c.domain, "galleries.pixieset.com")) {
-        galleryList.push(c);
-      }
-    }
+    const query = storeId ? { storeId, url: targetUrl } : { url: targetUrl };
+    const list = await chrome.cookies.getAll(query);
+    collected.push(...list);
   }
+  return formatCookies(collected);
+}
 
-  return {
-    studio_cookie: formatCookies(studioList),
-    gallery_cookie: formatCookies(galleryList),
-    studioCount: studioList.length,
-    galleryCount: galleryList.length,
-    totalFound: allFound.length,
-    storeCount: storeIds.length,
-  };
+async function probeLocalEndpoint(url) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const res = await fetch(url, {
+      credentials: "include",
+      redirect: "manual",
+      headers: {
+        Accept: "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      signal: controller.signal,
+    });
+    if (res.type === "opaqueredirect") return "302 (login redirect)";
+    return `HTTP ${res.status}`;
+  } catch (err) {
+    return `err (${err && err.name ? err.name : "failed"})`;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function fetchMetaCsrf(url) {
@@ -113,21 +116,19 @@ btnSync.addEventListener("click", async () => {
       return;
     }
 
-    setStatus("Reading Studio and Gallery cookies...");
-    const {
-      studio_cookie,
-      gallery_cookie,
-      totalFound,
-      storeCount,
-    } = await collectPixiesetCookies();
+    setStatus("Checking local Pixieset sessions and reading cookies...");
+    const [studioRes, galleryRes, localStudioProbe, localGalleryProbe] = await Promise.all([
+      collectCookiesForUrl("https://studio.pixieset.com/api/v1/notifications/all"),
+      collectCookiesForUrl("https://galleries.pixieset.com/api/v1/data/bootstrap"),
+      probeLocalEndpoint("https://studio.pixieset.com/api/v1/notifications/all"),
+      probeLocalEndpoint("https://galleries.pixieset.com/api/v1/data/bootstrap"),
+    ]);
 
+    const studio_cookie = studioRes.header;
+    const gallery_cookie = galleryRes.header;
     if (!studio_cookie && !gallery_cookie) {
       setStatus(
-        `No Pixieset cookies found (checked ${storeCount} store(s), total=${totalFound}).\n` +
-          "Check:\n" +
-          "1. You are signed in to studio.pixieset.com in THIS browser profile.\n" +
-          "2. If using Incognito/Private mode, enable 'Allow in Incognito' in extension details.\n" +
-          "3. In extension details -> Site access, allow https://*.pixieset.com/*.",
+        "No Pixieset cookies found. Open Studio and Gallery and sign in first.",
         "err"
       );
       return;
@@ -159,10 +160,15 @@ btnSync.addEventListener("click", async () => {
       return;
     }
 
-    const studioTxt = data.studio_authenticated ? "Authenticated" : "Failed (open Studio)";
-    const galleryTxt = data.gallery_authenticated ? "Authenticated" : "Failed (open Gallery)";
+    const studioTxt = data.studio_authenticated ? "Authenticated" : "Failed";
+    const galleryTxt = data.gallery_authenticated ? "Authenticated" : "Failed";
+    const hasStudioSess = studioRes.names.includes("studio_manager_session");
     const kind = data.studio_authenticated && data.gallery_authenticated ? "ok" : (data.ok ? "" : "err");
-    setStatus(`Synced to encrypted store.\nStudio: ${studioTxt}\nGallery: ${galleryTxt}`, kind);
+    setStatus(
+      `Studio: ${studioTxt} (browser: ${localStudioProbe}, cookies: ${studioRes.names.length}, session_cookie: ${hasStudioSess})\n` +
+        `Gallery: ${galleryTxt} (browser: ${localGalleryProbe}, cookies: ${galleryRes.names.length})`,
+      kind
+    );
   } catch (err) {
     setStatus(`Sync error: ${err && err.message ? err.message : String(err)}`, "err");
   } finally {

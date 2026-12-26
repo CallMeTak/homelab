@@ -138,9 +138,16 @@ def normalize_api_path(raw_path: str) -> str:
     for seg in segments:
         replaced = None
         for prefix, placeholder in PREFIX_PARAM_MAP:
-            if seg.startswith(prefix) and len(seg) > len(prefix) + 4:
-                replaced = placeholder
-                break
+            if seg.startswith(prefix):
+                suffix = seg[len(prefix) :]
+                # Avoid matching snake_case action names such as "set_cover_photo".
+                if (
+                    len(suffix) >= 10
+                    and "_" not in suffix
+                    and any(ch.isdigit() or ch.isupper() for ch in suffix)
+                ):
+                    replaced = placeholder
+                    break
         if replaced is None and seg.isdigit():
             replaced = NUMERIC_CONTEXT_MAP.get(prev.lower(), "{id}")
         elif replaced is None and re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}", seg):

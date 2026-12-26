@@ -871,6 +871,111 @@ def register_tools(
         """Get all starred/favorited photos across all Gallery collections."""
         return await _call(client.request("gallery", "GET", "/photos/starred"))
 
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_gallery_set(
+        gallery_id: str,
+        expand: str | None = None,
+    ) -> dict[str, Any]:
+        """Get a specific set (gallery) inside a collection, including its photos and videos."""
+        try:
+            gid = validate_numeric_id(gallery_id, "gallery_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("gallery", "GET", f"/api/web/galleries/{gid}", params={"expand": expand})
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_collection_photos(
+        collection_id: str,
+        page: int = 1,
+    ) -> dict[str, Any]:
+        """List photos inside a Gallery collection with set IDs, dimensions, and URLs."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request("gallery", "GET", f"/collections/{cid}/photos", params={"page": page})
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_photos_by_ids(photo_ids: list[str]) -> dict[str, Any]:
+        """Get Gallery photo metadata for one or more numeric photo IDs."""
+        try:
+            validated = [validate_numeric_id(pid, "photo_id") for pid in photo_ids]
+        except PixiesetError as exc:
+            return exc.to_dict()
+        if not validated:
+            return {"ok": False, "error": "invalid_arguments", "message": "Provide at least one photo_id."}
+        return await _call(
+            client.request("gallery", "GET", "/photos", params={"filters[id]": ",".join(validated)})
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_watermarks() -> dict[str, Any]:
+        """List all configured Gallery watermarks and their IDs."""
+        return await _call(client.request("gallery", "GET", "/watermarks"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_cover_templates() -> dict[str, Any]:
+        """List all available Gallery collection cover templates and their IDs."""
+        return await _call(client.request("gallery", "GET", "/cover_templates"))
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_collection_store_activity(
+        collection_id: str,
+        page: int = 1,
+    ) -> dict[str, Any]:
+        """Get store/order activity for a Gallery collection."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "gallery",
+                "GET",
+                f"/collections/{cid}/get_store_activity/",
+                params={"page": page},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def list_gallery_marketing_contacts(
+        collection_id: str | None = None,
+        page: int = 1,
+    ) -> dict[str, Any]:
+        """List Gallery marketing contacts, optionally filtered by numeric collection_id."""
+        cid = None
+        if collection_id is not None:
+            try:
+                cid = validate_numeric_id(collection_id, "collection_id")
+            except PixiesetError as exc:
+                return exc.to_dict()
+        return await _call(
+            client.request(
+                "gallery",
+                "GET",
+                "/marketing/contacts",
+                params={"collection_id": cid, "page": page},
+            )
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def search_gallery_clients(query: str) -> dict[str, Any]:
+        """Search clients in the Pixieset Gallery API."""
+        return await _call(
+            client.request("gallery", "GET", "/clients/search", params={"query": query})
+        )
+
+    @mcp.tool(annotations=READ_ONLY_ANNOTATIONS)
+    async def get_trash_reclaimable_storage() -> dict[str, Any]:
+        """Check whether deleted Gallery collections have reclaimable photo storage."""
+        return await _call(
+            client.request("gallery", "GET", "/api/web/collections/trash/reclaimable_storage")
+        )
+
     # ------------------------------------------------------------------
     # Write tools (registered only when PIXIESET_ALLOW_WRITES=true)
     # ------------------------------------------------------------------
@@ -1124,11 +1229,146 @@ def register_tools(
 
     @mcp.tool(annotations=WRITE_ANNOTATIONS)
     async def update_collection(collection_id: str, updates: dict[str, Any]) -> dict[str, Any]:
-        """Update properties and settings of a Gallery collection by numeric ID."""
+        """Update properties and design settings of a Gallery collection by numeric ID.
+
+        Common fields include: name, theme, fontset, gallery_layout, thumbnail_size,
+        grid_spacing, navigation_style, cover_focal_x, cover_focal_y, slideshow_control,
+        sharing, gallery_assist, email_registration, tags.
+        """
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        payload = {"id": int(cid), **updates}
+        return await _call(
+            client.request("gallery", "PUT", f"/collections/{cid}", json_body=payload)
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def create_collection_set(
+        collection_id: str,
+        name: str,
+        description: str = "",
+    ) -> dict[str, Any]:
+        """Create a new photo set (gallery) inside a Gallery collection."""
         try:
             cid = validate_numeric_id(collection_id, "collection_id")
         except PixiesetError as exc:
             return exc.to_dict()
         return await _call(
-            client.request("gallery", "PUT", f"/collections/{cid}", json_body=updates)
+            client.request(
+                "gallery",
+                "POST",
+                f"/collections/{cid}/galleries",
+                json_body={"name": name, "description": description},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_gallery_set(
+        gallery_id: str,
+        name: str,
+        description: str | None = None,
+    ) -> dict[str, Any]:
+        """Rename or update the description of an existing set (gallery) by numeric gallery_id."""
+        try:
+            gid = validate_numeric_id(gallery_id, "gallery_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        payload: dict[str, Any] = {"id": int(gid), "name": name}
+        if description is not None:
+            payload["description"] = description
+        return await _call(
+            client.request("gallery", "PUT", f"/galleries/{gid}", json_body=payload)
+        )
+
+    @mcp.tool(annotations=DESTRUCTIVE_ANNOTATIONS)
+    async def delete_gallery_set(gallery_id: str) -> dict[str, Any]:
+        """Delete a photo set (gallery) by numeric gallery_id. Cannot be undone."""
+        try:
+            gid = validate_numeric_id(gallery_id, "gallery_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(client.request("gallery", "DELETE", f"/galleries/{gid}"))
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def set_collection_cover_photo(collection_id: str, photo_id: str) -> dict[str, Any]:
+        """Set the cover photo of a Gallery collection using a numeric photo_id."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+            pid = validate_numeric_id(photo_id, "photo_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "gallery",
+                "POST",
+                f"/collections/{cid}/set_cover_photo",
+                json_body={"id": int(cid), "photo_id": int(pid)},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_collection_cover_template(
+        collection_id: str,
+        cover_template_id: int,
+    ) -> dict[str, Any]:
+        """Change the cover template of a Gallery collection (use list_cover_templates for IDs)."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "gallery",
+                "PUT",
+                f"/collections/{cid}/update_cover_template",
+                json_body={"cover_template_id": cover_template_id},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def update_collection_auto_expiry(
+        collection_id: str,
+        expire_at: str | None = None,
+    ) -> dict[str, Any]:
+        """Set or clear the auto-expiry date (YYYY-MM-DD, or null to clear) on a collection."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+            expiry = validate_date(expire_at) if expire_at else None
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "gallery",
+                "PATCH",
+                f"/collections/{cid}/update_auto_expiry",
+                json_body={"expire_at": expiry},
+            )
+        )
+
+    @mcp.tool(annotations=WRITE_ANNOTATIONS)
+    async def reprocess_collection_photos_watermark(
+        collection_id: str,
+        watermark_id: int,
+        photo_ids: list[str] | None = None,
+        apply_to_collection: bool = False,
+    ) -> dict[str, Any]:
+        """Apply or remove a watermark (watermark_id=0 removes watermark) on photos or a full collection."""
+        try:
+            cid = validate_numeric_id(collection_id, "collection_id")
+            pids = [int(validate_numeric_id(pid, "photo_id")) for pid in (photo_ids or [])]
+        except PixiesetError as exc:
+            return exc.to_dict()
+        return await _call(
+            client.request(
+                "gallery",
+                "POST",
+                f"/collections/{cid}/photos/reprocess",
+                json_body={
+                    "applyToCollection": apply_to_collection,
+                    "photoIds": pids,
+                    "watermarkId": watermark_id,
+                },
+            )
         )

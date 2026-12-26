@@ -187,34 +187,128 @@ def test_pixieset_custom_request_e2e_and_write_gating():
         assert denied_payload["error"] == "writes_disabled"
 
 
+def test_gallery_set_and_collection_tools_e2e():
+    captured: list[tuple[str, str, dict | None]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8")) if request.content else None
+        captured.append((request.method, str(request.url), body))
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json={"data": {"ok": True, "id": 189236316}})
+
+    settings = _settings(allow_writes=True)
+    app, _, _, _ = create_server(settings, transport=httpx.MockTransport(handler))
+    with TestClient(app, base_url="https://pixieset-mcp.callmetak.com") as client:
+        tok = client.post(
+            "/oauth/token",
+            data={
+                "grant_type": "client_credentials",
+                "client_id": settings.oauth_client_id,
+                "client_secret": settings.oauth_client_secret,
+            },
+        ).json()["access_token"]
+        headers = {
+            "Authorization": f"Bearer {tok}",
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            "Host": "pixieset-mcp.callmetak.com",
+        }
+
+        calls = [
+            (
+                "create_collection_set",
+                {"collection_id": "131278835", "name": "Automotive & Moto", "description": "Set desc"},
+            ),
+            (
+                "update_gallery_set",
+                {"gallery_id": "189236316", "name": "Automotive", "description": "Updated"},
+            ),
+            ("get_gallery_set", {"gallery_id": "189236316"}),
+            ("delete_gallery_set", {"gallery_id": "189236316"}),
+            ("set_collection_cover_photo", {"collection_id": "131278835", "photo_id": "21635870452"}),
+            ("update_collection_cover_template", {"collection_id": "131278835", "cover_template_id": 30}),
+            ("update_collection_auto_expiry", {"collection_id": "131278835", "expire_at": "2027-01-02"}),
+            (
+                "reprocess_collection_photos_watermark",
+                {"collection_id": "131278835", "watermark_id": 0, "photo_ids": ["21635870452"]},
+            ),
+        ]
+        for idx, (tool_name, arguments) in enumerate(calls, start=1):
+            res = client.post(
+                "/mcp",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": idx,
+                    "method": "tools/call",
+                    "params": {"name": tool_name, "arguments": arguments},
+                },
+            )
+            assert res.status_code == 200
+
+    assert captured[0] == (
+        "POST",
+        "https://galleries.pixieset.com/api/v1/collections/131278835/galleries",
+        {"name": "Automotive & Moto", "description": "Set desc"},
+    )
+    assert captured[1] == (
+        "PUT",
+        "https://galleries.pixieset.com/api/v1/galleries/189236316",
+        {"id": 189236316, "name": "Automotive", "description": "Updated"},
+    )
+    assert captured[2][0:2] == ("GET", "https://galleries.pixieset.com/api/web/galleries/189236316")
+    assert captured[3][0:2] == ("DELETE", "https://galleries.pixieset.com/api/v1/galleries/189236316")
+    assert captured[4] == (
+        "POST",
+        "https://galleries.pixieset.com/api/v1/collections/131278835/set_cover_photo",
+        {"id": 131278835, "photo_id": 21635870452},
+    )
+    assert captured[5] == (
+        "PUT",
+        "https://galleries.pixieset.com/api/v1/collections/131278835/update_cover_template",
+        {"cover_template_id": 30},
+    )
+    assert captured[6] == (
+        "PATCH",
+        "https://galleries.pixieset.com/api/v1/collections/131278835/update_auto_expiry",
+        {"expire_at": "2027-01-02"},
+    )
+    assert captured[7] == (
+        "POST",
+        "https://galleries.pixieset.com/api/v1/collections/131278835/photos/reprocess",
+        {"applyToCollection": False, "photoIds": [21635870452], "watermarkId": 0},
+    )
+
+
 def test_learn_api_normalizes_and_diffs_extension_and_har_captures(tmp_path: Path):
     learn_api = _load_learn_api()
+
+    assert learn_api.normalize_api_path("/api/v1/collections/131278835/set_cover_photo") == (
+        "/collections/{collection_id}/set_cover_photo"
+    )
+    assert learn_api.normalize_api_path("/api/v1/session_types/set_SES001ABC123DEF456") == (
+        "/session_types/{session_type_id}"
+    )
 
     capture = {
         "format": "pixieset-mcp-capture-v1",
         "calls": [
             {
                 "surface": "gallery",
-                "method": "GET",
-                "path": "/api/v1/collections/90516387/galleries",
-                "status": 200,
-                "response_body": {"data": [{"id": 129003127, "name": "Highlights"}]},
-            },
-            {
-                "surface": "gallery",
                 "method": "POST",
                 "path": "/api/v1/collections/90516387/galleries",
-                "request_body": {"name": "Reception", "password": "secret"},
+                "request_body": {"name": "Reception"},
                 "status": 201,
                 "response_body": {"data": {"id": 129003999, "name": "Reception"}},
             },
             {
                 "surface": "gallery",
-                "method": "PUT",
-                "path": "/api/v1/collections/90516387/galleries/129003999",
-                "request_body": {"name": "Dancing"},
-                "status": 200,
-                "response_body": {"data": {"id": 129003999, "name": "Dancing"}},
+                "method": "POST",
+                "path": "/api/v1/collections/90516387/duplicate",
+                "request_body": {"name": "Copy", "password": "secret"},
+                "status": 201,
+                "response_body": {"data": {"id": 90516999, "name": "Copy"}},
             },
         ],
     }
@@ -225,18 +319,15 @@ def test_learn_api_normalizes_and_diffs_extension_and_har_captures(tmp_path: Pat
     records = learn_api.aggregate_endpoints(calls)
     by_sig = {(r.surface, r.method, r.path_template): r for r in records}
 
-    # Existing endpoint is marked implemented=True
-    existing = by_sig[("gallery", "GET", "/collections/{collection_id}/galleries")]
+    # Newly added create_collection_set is now recognized as implemented=True
+    existing = by_sig[("gallery", "POST", "/collections/{collection_id}/galleries")]
     assert existing.implemented is True
 
-    # Newly discovered set create & rename endpoints are marked implemented=False
-    created = by_sig[("gallery", "POST", "/collections/{collection_id}/galleries")]
-    assert created.implemented is False
-    assert created.sample_request["password"] == "<redacted>"
-    assert created.request_schema == {"name": "string", "password": "string"}
-
-    renamed = by_sig[("gallery", "PUT", "/collections/{collection_id}/galleries/{gallery_id}")]
-    assert renamed.implemented is False
+    # Unimplemented endpoint is flagged implemented=False with redacted password
+    unimpl = by_sig[("gallery", "POST", "/collections/{collection_id}/duplicate")]
+    assert unimpl.implemented is False
+    assert unimpl.sample_request["password"] == "<redacted>"
+    assert unimpl.request_schema == {"name": "string", "password": "string"}
 
     md = learn_api.render_markdown(records)
     assert "New / Unimplemented Endpoints" in md

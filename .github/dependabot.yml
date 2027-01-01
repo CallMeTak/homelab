@@ -1,4 +1,8 @@
 version: 2
+
+# Version updates open reviewed PRs against feat/komodo (the default branch).
+# cooldown delays version updates so a hijacked release has time to be caught;
+# Dependabot security updates ignore the cooldown.
 updates:
   - package-ecosystem: "docker-compose"
     target-branch: "feat/komodo"
@@ -8,6 +12,8 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10
     groups:
       docker-minor-patch:
@@ -16,10 +22,38 @@ updates:
 
   - package-ecosystem: "docker"
     target-branch: "feat/komodo"
+    directories:
+      - "/apps/pixieset-mcp"
+      - "/gateway/komodo-secret-mcp"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "uv"
+    target-branch: "feat/komodo"
     directory: "/apps/pixieset-mcp"
     schedule:
       interval: "weekly"
       day: "monday"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      python-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "pip"
+    target-branch: "feat/komodo"
+    directory: "/gateway/komodo-secret-mcp"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
 
   - package-ecosystem: "github-actions"
@@ -28,4 +62,6 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 10

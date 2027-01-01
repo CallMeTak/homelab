@@ -1,21 +1,39 @@
 name: container-security
 
-# Weekly image SBOM + vulnerability scan for repo-managed compose images.
-# Report-only for now: results live in the workflow artifacts (90 days).
-# Runs on changes to scanned compose files, on demand, and every Monday.
+# Weekly SBOM + vulnerability scan for repo-managed compose images.
+# Findings go only to the GitHub Security tab (code scanning, category
+# "container-images"). Logs, summaries, and artifacts in this public repo carry
+# no CVE details: per-image vulnerability files are deleted at the end of the run.
+# Report-only: the workflow stays green with findings and fails only when a scan
+# is missing. Runs on relevant pushes/PRs, on demand, and every Monday.
 on:
   workflow_dispatch:
   schedule:
     - cron: "23 9 * * 1" # Monday 09:23 UTC
   push:
+    branches: [feat/komodo]
     paths:
       - ".github/workflows/container-security.yml"
       - "scripts/security-scan-images.py"
+      - "scripts/security-merge-sarif.py"
+      - "scripts/security-summarize.py"
       - "apps/**/docker-compose.yml"
       - "gateway/docker-compose.yml"
+      - "infra/rakazo/docker-compose.images.yml"
+      - "infra/rakazo/.env.example"
+  pull_request:
+    branches: [feat/komodo]
+    paths:
+      - ".github/workflows/container-security.yml"
+      - "scripts/security-scan-images.py"
+      - "scripts/security-merge-sarif.py"
+      - "scripts/security-summarize.py"
+      - "apps/**/docker-compose.yml"
+      - "gateway/docker-compose.yml"
+      - "infra/rakazo/docker-compose.images.yml"
+      - "infra/rakazo/.env.example"
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: container-security-${{ github.ref }}
@@ -24,52 +42,125 @@ concurrency:
 jobs:
   plan:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
     outputs:
       matrix: ${{ steps.list.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Build image matrix
         id: list
         run: |
           python3 scripts/security-scan-images.py > images.json
           echo "images=$(python3 -c 'import json;print(len(json.load(open("images.json"))))')"
-          echo "matrix=$(python3 -c 'import json;print(json.dumps(json.load(open("images.json")),separators=(",",":")))')" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(cat images.json)" >> "$GITHUB_OUTPUT"
 
   scan-image:
     needs: plan
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: aquasecurity/setup-trivy@3fb12ec12f41e471780db15c232d5dd185dcb514 # v0.2.6
         with:
           version: v0.77.0
           cache: true
-      - name: SBOM + vulnerability scan (${{ matrix.arch }})
+      - name: SBOM + vulnerability scan
         env:
           IMAGE: ${{ matrix.image }}
           PLATFORM: ${{ matrix.arch }}
           ID: ${{ matrix.id }}
         run: |
-          mkdir -p reports
-          echo "Scanning $IMAGE [$PLATFORM] from ${{ matrix.source }}"
+          mkdir -p sbom vuln
           trivy image --quiet --image-src remote --platform "$PLATFORM" \
-            --format cyclonedx --output "reports/${ID}.cdx.json" "$IMAGE"
+            --format cyclonedx --output "sbom/${ID}.cdx.json" "$IMAGE"
           trivy image --quiet --image-src remote --platform "$PLATFORM" \
             --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL \
-            --format table --output "reports/${ID}.vuln.txt" "$IMAGE"
-          {
-            echo "### $IMAGE"
-            echo "- platform: \`$PLATFORM\`"
-            echo "- source: \`${{ matrix.source }}\`"
-            echo "- reports: \`security-${ID}\` artifact (CycloneDX SBOM + HIGH/CRITICAL vuln table)"
-          } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+            --format json --output "vuln/${ID}.vuln.json" "$IMAGE"
+          trivy convert --quiet --format sarif --output "vuln/${ID}.sarif" "vuln/${ID}.vuln.json"
+          echo "Scanned ${IMAGE} [${PLATFORM}]"
+      - name: Upload SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: security-${{ matrix.id }}
-          path: reports/
+          name: sbom-${{ matrix.id }}
+          path: sbom/
           retention-days: 90
+      - name: Upload scan result for the report job
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vuln-${{ matrix.id }}
+          path: vuln/
+          retention-days: 1
+
+  report:
+    needs: [plan, scan-image]
+    # Never on PRs: this job holds write scopes.
+    if: always() && needs.plan.result == 'success' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # delete the per-image vuln-* artifacts
+      security-events: write # upload SARIF to the Security tab
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vuln-*
+          path: vuln
+          merge-multiple: true
+      - name: Summarize (counts stay private)
+        id: summary
+        env:
+          REPORT_COMMIT: ${{ github.sha }}
+        run: |
+          python3 scripts/security-scan-images.py > images.json
+          python3 scripts/security-summarize.py images.json vuln \
+            --markdown "$RUNNER_TEMP/report.md" --json "$RUNNER_TEMP/report.json"
+          python3 scripts/security-merge-sarif.py images.json vuln "$RUNNER_TEMP/container-images.sarif"
+          python3 - "$RUNNER_TEMP/report.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          r = json.load(open(sys.argv[1]))
+          print("### Container image scan")
+          print(f"- Images: {r['images']} total, {r['scanned']} scanned, {len(r['missing'])} missing")
+          print("- Findings: see the repository Security tab (code scanning, category `container-images`).")
+          for image in r["missing"]:
+              print(f"- Missing scan: `{image}`")
+          PY
+          python3 -c 'import json,sys; sys.exit(1 if json.load(open(sys.argv[1]))["missing"] else 0)' "$RUNNER_TEMP/report.json" \
+            && echo "missing=false" >> "$GITHUB_OUTPUT" || echo "missing=true" >> "$GITHUB_OUTPUT"
+      - name: Upload SARIF to the Security tab
+        if: steps.summary.outputs.missing == 'false'
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/container-images.sarif
+          category: container-images
+      - name: Delete per-image vulnerability artifacts
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          gh api --paginate "repos/${REPO}/actions/runs/${RUN_ID}/artifacts" \
+            --jq '.artifacts[] | select(.name | startswith("vuln-")) | .id' |
+          while read -r id; do
+            gh api -X DELETE "repos/${REPO}/actions/artifacts/${id}"
+          done
+      - name: Fail when a scan is missing
+        if: steps.summary.outputs.missing == 'true'
+        run: |
+          echo "One or more image scans are missing; alerts were not updated." >&2
+          exit 1

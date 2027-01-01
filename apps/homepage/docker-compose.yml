@@ -15,10 +15,11 @@ services:
       HOMEPAGE_AUTH_ENABLED: ${HOMEPAGE_AUTH_ENABLED:-true}
       HOMEPAGE_AUTH_SECRET: ${HOMEPAGE_AUTH_SECRET:?set in Komodo stack env}
       HOMEPAGE_AUTH_PASSWORD: ${HOMEPAGE_AUTH_PASSWORD:?set in Komodo stack env}
+      HOMEPAGE_VAR_GH_SECURITY_TOKEN: ${HOMEPAGE_VAR_GH_SECURITY_TOKEN:-}
     configs:
-      - source: settings_v1
+      - source: settings_v2
         target: /app/config/settings.yaml
-      - source: services_v1
+      - source: services_v2
         target: /app/config/services.yaml
       - source: widgets_v1
         target: /app/config/widgets.yaml
@@ -44,9 +45,9 @@ services:
         failure_action: rollback
 
 configs:
-  settings_v1:
+  settings_v2:
     file: ./config/settings.yaml
-  services_v1:
+  services_v2:
     file: ./config/services.yaml
   widgets_v1:
     file: ./config/widgets.yaml

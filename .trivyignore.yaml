@@ -1,0 +1,19 @@
+# Trivy ignore list (https://trivy.dev/latest/docs/configuration/filtering/#trivyignoreyaml)
+#
+# Only add an entry when a PR gate fails on a known, accepted risk.
+# Every entry MUST include:
+#   - id: CVE or check ID
+#   - statement: why the risk is accepted
+#   - expired_at: YYYY-MM-DD (maximum 90 days out; Trivy re-reports after expiry)
+#   - paths: (optional) scope the exception to specific files or images
+#
+# Example:
+# vulnerabilities:
+#   - id: CVE-2026-0000
+#     paths:
+#       - apps/pixieset-mcp/uv.lock
+#     expired_at: 2027-04-01
+#     statement: Waiting for upstream release; vulnerable code path is not used.
+vulnerabilities: []
+misconfigurations: []
+secrets: []

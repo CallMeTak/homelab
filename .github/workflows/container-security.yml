@@ -66,6 +66,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
@@ -80,9 +81,17 @@ jobs:
           ID: ${{ matrix.id }}
         run: |
           mkdir -p sbom vuln
-          trivy image --quiet --image-src remote --platform "$PLATFORM" \
+          retry() {
+            local attempt=1
+            until "$@"; do
+              if [ "$attempt" -ge 3 ]; then return 1; fi
+              sleep $((attempt * 10))
+              attempt=$((attempt + 1))
+            done
+          }
+          retry trivy image --quiet --image-src remote --platform "$PLATFORM" \
             --format cyclonedx --output "sbom/${ID}.cdx.json" "$IMAGE"
-          trivy image --quiet --image-src remote --platform "$PLATFORM" \
+          retry trivy image --quiet --image-src remote --platform "$PLATFORM" \
             --scanners vuln --ignore-unfixed --severity HIGH,CRITICAL \
             --format json --output "vuln/${ID}.vuln.json" "$IMAGE"
           trivy convert --quiet --format sarif --output "vuln/${ID}.sarif" "vuln/${ID}.vuln.json"
